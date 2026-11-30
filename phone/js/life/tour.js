@@ -16,7 +16,7 @@ let open = false;
 
 /** Start the tour if it was never shown. */
 export async function maybeTour() {
-  try { if (localStorage.getItem('lr.boot') === 'off') return false; } catch { return false; }
+  try { if (localStorage.getItem('lr.boot') === 'off' || localStorage.getItem('lr.safe') === '1') return false; } catch { return false; }
   if (open || await db.getMeta('tourDone', false)) return false;
   showTour();
   return true;

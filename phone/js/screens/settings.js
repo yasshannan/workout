@@ -3,7 +3,7 @@
 import { h, fill, go, toast, isInstalled, formatDateTime, confirmSheet } from '../util.js';
 import { APP_VERSION } from '../version.js';
 import { lastUpdateBackup, restoreMissing } from '../safety.js';
-import { settings, updateSettings } from '../settings.js';
+import { settings, updateSettings, safeMode } from '../settings.js';
 import { chipGroup, toggle, stepper, settingRow } from '../components.js';
 import { parseNumber } from '../format.js';
 import { vibrate, vibrationSupported, wakeLockSupported } from '../device.js';
@@ -34,6 +34,9 @@ export async function render(root) {
 
   fill(root,
     h('h1', {}, 'Einstellungen'),
+    safeMode() ? h('div', { class: 'card notice', id: 'safe-note' },
+      h('div', {}, 'Einfacher Modus: dunkel, ohne Effekte. Er wurde im Rettungsmodus eingeschaltet.'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { try { localStorage.removeItem('lr.safe'); } catch { /* */ } location.reload(); } }, 'Einfacher Modus aus')) : null,
     h('div', { class: 'field' }, h('span', {}, 'Aussehen'), theme,
       h('p', { class: 'small muted' }, 'Cyberpunk: eine Stadt bei Nacht, Smog und Regen. Auto folgt dem iPhone (hell oder dunkel).')),
     h('div', { class: 'field' }, h('span', {}, 'Farben (Cyberpunk)'), palette,

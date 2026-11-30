@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.1 — 30.11.2026 — rescue screen
+
+- iPhone: if the app does not start (black screen), a rescue screen opens after 8 seconds (or with 5 quick
+  taps on the top edge): it shows the error and where the start got stuck, saves all data as a file
+  without any app code, and switches to a simple mode (dark, no effects).
+- The start goes on when the Heute part or the effects fail; the training always works.
+- Lighter effects for the iPhone's graphics memory (smaller layers, no blend mode, no huge shadow).
+- Service worker: a new address per version (?v=…) so no server can hand out old copies; a version
+  that replaces 1.3.0 takes over at once.
+
 ## 1.3.0 — 30.11.2026 — neo-noir, plan editor, prayers, Fokus breaks
 
 - iPhone look: a city at night in smog and rain (Blade Runner style), three colour schemes (Smog, Dunst,

@@ -10,7 +10,7 @@
 // │  If you ADD a file, also add it to the ASSETS list.                       │
 // └──────────────────────────────────────────────────────────────────────────┘
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 
 const CACHE_NAME = `workout-${APP_VERSION}`;
 
@@ -80,12 +80,19 @@ const ASSETS = [
   '../shared/exercises.json',
 ];
 
+// Versions that could not start on some iPhones: the next version takes over at once.
+const BROKEN = ['workout-1.3.0'];
+
 // INSTALL: download every file of this version into its own cache.
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
+    const rescue = (await caches.keys()).some((name) => BROKEN.includes(name));
     const cache = await caches.open(CACHE_NAME);
     // cache: 'reload' = really ask the server, do not reuse the browser's own copy.
-    await cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' })));
+    // ?v=… = a new address for every version, so no server in between can hand out an old copy
+    // (the fetch handler below ignores the ?v=… when it looks a file up).
+    await cache.addAll(ASSETS.map((url) => new Request(`${url}${url.includes('?') ? '&' : '?'}v=${APP_VERSION}`, { cache: 'reload' })));
+    if (rescue) self.skipWaiting();
   })());
 });
 
@@ -118,7 +125,7 @@ self.addEventListener('fetch', (event) => {
     if (cached) return cached;
     // Opening the app itself (any address inside it) always gets index.html.
     if (request.mode === 'navigate') {
-      const shell = await cache.match('./index.html');
+      const shell = await cache.match('./index.html', { ignoreSearch: true });
       if (shell) return shell;
     }
     // A file that is not in ASSETS: get it from the network and keep a copy.

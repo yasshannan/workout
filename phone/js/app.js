@@ -117,8 +117,8 @@ async function showScreen() {
   lastDepth = depth;
   currentParent = parentOf(name, id);
 
-  const swap = () => { if (myTurn !== renderCount) return; document.getElementById('screen').replaceChildren(container); window.scrollTo(0, 0); };
-  if (MAIN.has(name) && MAIN.has(lastName) && name !== lastName) staticFx(swap); else swap();
+  const swap = () => { if (myTurn !== renderCount) return; document.getElementById('screen').replaceChildren(container); window.scrollTo(0, 0); window.__lrStarted = true; };
+  if (MAIN.has(name) && MAIN.has(lastName) && name !== lastName) { try { staticFx(swap); } catch (error) { swap(); report('Übergang', error); } } else swap();
   lastName = name;
 
   // during a workout the background stands still (saves battery while the screen stays on)
@@ -134,30 +134,47 @@ async function showScreen() {
   if (screen === home || screen === today) applyUpdateIfIdle();          // a calm moment for a waiting update
 }
 
-async function start() {
+/** Run a part of the start; if it fails, the rest of the app still starts (the rescue screen lists it). */
+function safely(what, fn) {
   try {
-    await openDb();
-    await protectBeforeUpdate();          // first start of a new version: copy everything before it is used
+    const result = fn();
+    if (result && typeof result.catch === 'function') result.catch((error) => report(what, error));
+    return result;
+  } catch (error) { report(what, error); return undefined; }
+}
+function report(what, error) {
+  console.error(what, error);
+  if (window.__lrNote) window.__lrNote(`${what}: ${error && error.message ? error.message : error}`);
+}
+
+async function start() {
+  const step = (name) => { window.__lrStep = name; };          // the rescue screen shows where a start got stuck
+  try {
+    step('Datenbank öffnen'); await openDb();
+    step('Kopie vor dem Update'); await protectBeforeUpdate();          // first start of a new version: copy everything before it is used
     askForPersistentStorage();
-    await loadSettings();
-    await loadLibrary();
-    await loadLife();
+    step('Einstellungen'); await loadSettings();
+    step('Übungen'); await loadLibrary();
   } catch (error) {
     fill(document.getElementById('screen'), h('div', { class: 'card notice' }, `Die App konnte nicht starten: ${error.message}`));
+    window.__lrStarted = true;
+    if (window.__lrNote) window.__lrNote(`Start: ${error.message}`);
     return;
   }
+  step('Heute'); try { await loadLife(); } catch (error) { report('Heute laden', error); }      // the training still works without it
 
   setupSwipeBack();
   setupTypingMode();
-  watchLife();                                        // level-up and achievements, wherever they happen
-  syncAmbient();                                      // rain, fog, old TV (cyberpunk only)
-  boot(rankOf(levelInfo(totalXp()).lvl))              // the boot text, once a day (cyberpunk only)
-    .then(() => (location.hash === '#/workout' ? false : maybeTour()));   // then, the very first time: the tour
+  safely('Heute', () => watchLife());                 // level-up and achievements, wherever they happen
+  safely('Effekte', () => syncAmbient());             // smog, rain, old TV (cyberpunk only)
+  safely('Start-Text', () => boot(rankOf(levelInfo(totalXp()).lvl))     // the boot text, once a day (cyberpunk only)
+    .then(() => (location.hash === '#/workout' ? false : maybeTour())));   // then, the very first time: the tour
   startClock();
   onTick(watchRest);                                  // the rest-over signal works on every screen
   window.addEventListener('hashchange', showScreen);
 
   // An unfinished workout? Go straight back into it.
+  step('Erster Bildschirm');
   if (await getActive() && location.hash !== '#/workout') location.hash = '#/workout';
   else await showScreen();
 

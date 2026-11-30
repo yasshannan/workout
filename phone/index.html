@@ -50,13 +50,110 @@
     // The colours chosen in Settings, before anything is drawn (settings.js keeps this copy up to date).
     // Nothing saved yet: the cyberpunk look, the default. 'auto': the phone decides (light or dark).
     try {
-      const t = localStorage.getItem('theme') || 'cyber';
+      const safe = localStorage.getItem('lr.safe') === '1';          // the simple mode (rescue screen): no effects
+      const t = safe ? 'dark' : localStorage.getItem('theme') || 'cyber';
       if (t !== 'auto') document.documentElement.dataset.theme = t;
       document.documentElement.dataset.palette = localStorage.getItem('palette') || 'smog';
+      if (safe) document.documentElement.classList.add('calm');
     } catch (e) { document.documentElement.dataset.theme = 'cyber'; }
   </script>
 </head>
 <body>
+  <script>
+    // RESCUE. If the app does not start (a black screen), this shows why and offers a way out:
+    // the simple mode without effects, a reload, and a copy of all data as a file.
+    // It opens by itself after 8 seconds without a screen, or with 5 quick taps on the top edge.
+    // Plain script without imports, so it works even when the rest of the app does not.
+    (function () {
+      var errs = []; var panel = null; var why = ''; var file = null;
+      function note(text) { errs.push(String(text).slice(0, 500)); if (errs.length > 6) errs.shift(); if (panel) draw(); }
+      window.__lrNote = note;
+      window.addEventListener('error', function (e) {
+        var src = e.target && e.target !== window && (e.target.src || e.target.href);
+        if (src) { note('Datei nicht geladen: ' + String(src).split('/').slice(-2).join('/')); return; }
+        note((e.message || 'Fehler') + (e.filename ? ' · ' + String(e.filename).split('/').pop() + ':' + e.lineno : ''));
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason; note('Promise: ' + (r && (r.message || r.name) ? (r.name || '') + ': ' + (r.message || '') : String(r)));
+      });
+      function safeOn() { try { return localStorage.getItem('lr.safe') === '1'; } catch (e) { return false; } }
+      function btn(label, fn, main) {
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = fn;
+        b.style.cssText = 'display:block;width:100%;margin:10px 0 0;padding:15px;border:0;border-radius:12px;font:600 17px -apple-system,system-ui,sans-serif;' +
+          (main ? 'background:#E8A04A;color:#120c05' : 'background:#1b2530;color:#e8e2d8');
+        return b;
+      }
+      function draw() {
+        panel.innerHTML = '';
+        var h = document.createElement('h2'); h.textContent = 'Rettungsmodus'; h.style.cssText = 'margin:0 0 8px;font:700 24px -apple-system,system-ui,sans-serif';
+        var p = document.createElement('p'); p.textContent = why + ' Deine Daten sind noch da.'; p.style.cssText = 'margin:0 0 10px;line-height:1.4';
+        panel.appendChild(h); panel.appendChild(p);
+        if (!window.__lrStarted && window.__lrStep) {
+          var st = document.createElement('p'); st.textContent = 'Letzter Schritt beim Start: ' + window.__lrStep; st.style.cssText = 'margin:0 0 10px;font:13px ui-monospace,Menlo,monospace;color:#9fb3c8';
+          panel.appendChild(st);
+        }
+        if (errs.length) {
+          var pre = document.createElement('pre'); pre.textContent = errs.join('\n\n');
+          pre.style.cssText = 'white-space:pre-wrap;word-break:break-word;font:12px ui-monospace,Menlo,monospace;background:#111820;color:#f0c27a;padding:10px;border-radius:8px;margin:0 0 6px;-webkit-user-select:text;user-select:text';
+          var hint = document.createElement('p'); hint.textContent = 'Mach bitte einen Screenshot davon.'; hint.style.cssText = 'margin:0;opacity:.7;font-size:14px';
+          panel.appendChild(pre); panel.appendChild(hint);
+        }
+        if (safeOn()) panel.appendChild(btn('Einfacher Modus aus', function () { try { localStorage.removeItem('lr.safe'); } catch (e) {} location.reload(); }));
+        else panel.appendChild(btn('Einfacher Modus (ohne Effekte)', function () { try { localStorage.setItem('lr.safe', '1'); localStorage.setItem('lr.boot', 'off'); } catch (e) {} location.reload(); }, true));
+        panel.appendChild(btn('Neu laden', function () { location.reload(); }));
+        if (file) panel.appendChild(btn('Datei teilen / speichern', function () { share(file); }, true));
+        else panel.appendChild(btn('Daten als Datei sichern', function () { dump(); }));
+        panel.appendChild(btn('Schließen', function () { panel.remove(); panel = null; }));
+      }
+      function show(reason) {
+        why = reason;
+        if (!panel) {
+          panel = document.createElement('div'); panel.id = 'lr-rescue'; panel.setAttribute('role', 'alertdialog'); panel.setAttribute('aria-label', 'Rettungsmodus');
+          panel.style.cssText = 'position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#0b0f14;color:#e8e2d8;font:16px -apple-system,system-ui,sans-serif;' +
+            'padding:calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 18px)';
+          document.body.appendChild(panel);
+        }
+        draw();
+      }
+      window.__lrRescue = show;
+      // every record of the app's database, read directly (no app code needed)
+      function dump() {
+        var req;
+        try { req = indexedDB.open('workout-tracker'); } catch (e) { note('Datenbank: ' + e.message); return; }
+        var answered = false;
+        setTimeout(function () { if (!answered) note('Die Datenbank antwortet nicht (nach 6 Sekunden).'); }, 6000);
+        req.onupgradeneeded = function () { req.transaction.abort(); };          // never create an empty database here
+        req.onerror = function () { answered = true; note('Datenbank nicht lesbar: ' + (req.error && req.error.message)); };
+        req.onsuccess = function () {
+          answered = true; var db = req.result; var names = Array.prototype.slice.call(db.objectStoreNames);
+          var out = { format: 'life-reset-rettung', createdAt: new Date().toISOString(), dbVersion: db.version, stores: {} };
+          var left = names.length;
+          function fin() { db.close(); var day = out.createdAt.slice(0, 10);
+            file = new File([JSON.stringify(out)], 'life-reset-rettung-' + day + '.json', { type: 'application/json' }); draw(); }
+          if (!left) { fin(); return; }
+          var tx = db.transaction(names, 'readonly');
+          names.forEach(function (n) {
+            var g = tx.objectStore(n).getAll();
+            g.onsuccess = function () { out.stores[n] = g.result; if (--left === 0) fin(); };
+            g.onerror = function () { out.stores[n] = null; if (--left === 0) fin(); };
+          });
+        };
+      }
+      function share(f) {
+        if (navigator.canShare && navigator.canShare({ files: [f] })) { navigator.share({ files: [f] }).catch(function () {}); return; }
+        var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+      }
+      // no screen after 8 seconds: open by itself
+      setTimeout(function () { if (!window.__lrStarted) show('Die App ist nicht gestartet.'); }, 8000);
+      // 5 quick taps on the top edge (where the time is): open by hand
+      var taps = [];
+      document.addEventListener('touchstart', function (e) {
+        var t = e.touches && e.touches[0]; if (!t || t.clientY > 48) return;
+        var n = Date.now(); taps.push(n); taps = taps.filter(function (x) { return n - x < 3000; });
+        if (taps.length >= 5) { taps = []; show('Von Hand geöffnet.'); }
+      }, { capture: true, passive: true });
+    })();
+  </script>
   <!-- The intro: the logo draws itself, then the app appears. Once per start of the app. -->
   <div id="intro" aria-hidden="true">
     <svg class="intro-logo" viewBox="-40 -40 1645 1573">
