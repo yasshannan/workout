@@ -61,5 +61,12 @@ export function checkImport(data) {
       }
     }
   }
+  if (data.days === undefined) data.days = [];              // files from before the "Heute" part
+  if (!Array.isArray(data.days)) throw new Error('Die Datei ist beschädigt: "days" ist keine Liste.');
+  for (const record of data.days) {
+    if (!record || !/^\d{4}-\d{2}-\d{2}$/.test(record.date) || typeof record.updatedAt !== 'string' || !Array.isArray(record.done)) {
+      throw new Error('Die Datei ist beschädigt: ein Tag in "days" hat kein Datum, kein updatedAt oder keine Liste "done".');
+    }
+  }
   return data;
 }

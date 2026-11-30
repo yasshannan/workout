@@ -80,7 +80,7 @@ DashPage {
                     columnSpacing: 16
                     Text { text: "Farben"; color: Theme.text; font.pixelSize: 13 }
                     Row { spacing: 6
-                        Repeater { model: [["auto", "Wie Windows"], ["light", "Hell"], ["dark", "Dunkel"]]
+                        Repeater { model: [["cyber", "Cyberpunk"], ["auto", "Wie Windows"], ["light", "Hell"], ["dark", "Dunkel"]]
                             Chip { text: modelData[1]; checked: Theme.mode === modelData[0]
                                 onClicked: { backend.setOption("theme", modelData[0]); Theme.mode = modelData[0] } } } }
                     Text { text: "1RM-Formel"; color: Theme.text; font.pixelSize: 13 }

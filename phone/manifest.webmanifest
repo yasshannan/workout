@@ -1,14 +1,14 @@
 {
-  "name": "Trainings-Tracker",
-  "short_name": "Training",
-  "description": "Persönlicher Trainings-Tracker fürs iPhone. Alle Daten bleiben auf diesem iPhone.",
+  "name": "Life Reset",
+  "short_name": "Life Reset",
+  "description": "Training, Tagesplan, Gebete und Lernen fürs iPhone. Alle Daten bleiben auf diesem iPhone.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#e7e7e7",
-  "theme_color": "#e7e7e7",
+  "background_color": "#07090B",
+  "theme_color": "#07090B",
   "icons": [
     {
       "src": "icons/icon-192.png",

@@ -1213,3 +1213,247 @@ SELECT m.month_start,
        (SELECT COUNT(*) FROM ev WHERE ev.month = substr(m.month_start, 1, 7) AND ev.kind = 'volume')   AS volume_prs
 FROM m
 ORDER BY m.month_start;
+
+
+-- =====================================================================
+--  Alltag : the "Heute" part of the phone (daily plan, prayers, study).
+--  Follows the date range of the filter bar (not the exercise or muscle filter).
+--  The rules are the same as on the phone (phone/js/life/core.js):
+--    strong day ('full')  every MIN task and 80 % of the normal ones
+--    minimum   ('min')    every MIN task
+--    XP                   MIN 15, normal 10, bonus 20, study +1 per 2 minutes, strong day +50
+-- =====================================================================
+
+-- The days to look at: from the first day of the plan (or the filter) to the last exported day.
+DROP VIEW IF EXISTS life_span;
+CREATE VIEW life_span AS
+SELECT max(COALESCE(s.from_day, '0000-00-00'),
+           COALESCE(json_extract((SELECT value FROM meta WHERE key = 'life'), '$.startDate'), (SELECT MIN(day) FROM life_days))) AS from_day,
+       CASE WHEN s.to_day IS NOT NULL AND s.to_day < (SELECT MAX(day) FROM life_days) THEN s.to_day
+            ELSE (SELECT MAX(day) FROM life_days) END AS to_day,
+       (SELECT MAX(day) FROM life_days) AS last_day
+FROM state s;
+
+-- Every day of that span, also days without any record (nothing ticked).
+DROP VIEW IF EXISTS life_cal;
+CREATE VIEW life_cal AS
+WITH RECURSIVE d(day) AS (
+    SELECT from_day FROM life_span WHERE from_day IS NOT NULL AND to_day IS NOT NULL AND from_day <= to_day
+    UNION ALL
+    SELECT date(d.day, '+1 day') FROM d JOIN life_span sp ON date(d.day, '+1 day') <= sp.to_day
+    LIMIT 4000
+)
+SELECT day FROM d;
+
+-- One row per day and task that the plan has for that day, with done = 1 or 0.
+DROP VIEW IF EXISTS life_act;
+CREATE VIEW life_act AS
+SELECT c.day, t.id AS task_id, t.sort_order, t.text, t.kind, t.section, t.attr, t.prayer, t.gym,
+       CASE WHEN x.task_id IS NULL THEN 0 ELSE 1 END AS done
+FROM life_cal c
+JOIN life_tasks t ON (t.days IS NULL OR instr(t.days, ',' || strftime('%w', c.day) || ',') > 0)
+                 AND (t.since IS NULL OR t.since <= c.day)
+LEFT JOIN life_done x ON x.day = c.day AND x.task_id = t.id;
+
+DROP VIEW IF EXISTS life_day_counts;
+CREATE VIEW life_day_counts AS
+SELECT c.day,
+       date(c.day, 'weekday 0', '-6 days') AS week_start,
+       ((CAST(strftime('%w', c.day) AS INTEGER) + 6) % 7) + 1 AS weekday,
+       COALESCE(SUM(a.kind = 'min'), 0)                    AS min_total,
+       COALESCE(SUM(a.kind = 'min' AND a.done = 1), 0)     AS min_done,
+       COALESCE(SUM(a.kind = 'core'), 0)                   AS core_total,
+       COALESCE(SUM(a.kind = 'core' AND a.done = 1), 0)    AS core_done,
+       COALESCE(SUM(a.prayer IS NOT NULL), 0)              AS prayers_total,
+       COALESCE(SUM(a.prayer IS NOT NULL AND a.done = 1), 0) AS prayers_done,
+       COALESCE(SUM(a.done), 0)                            AS tasks_done,
+       COUNT(a.task_id)                                    AS tasks_total,
+       EXISTS (SELECT 1 FROM life_done x JOIN life_tasks t ON t.id = x.task_id WHERE x.day = c.day AND t.gym = 1) AS gym,
+       COALESCE((SELECT SUM(st.minutes) FROM life_study st WHERE st.day = c.day AND st.ok = 1), 0)
+         + 50 * COALESCE((SELECT ld.blocks FROM life_days ld WHERE ld.day = c.day), 0) AS study_min,
+       COALESCE((SELECT ld.sets FROM life_days ld WHERE ld.day = c.day), 0) AS sets,
+       COALESCE((SELECT SUM(CASE t.kind WHEN 'min' THEN 15 WHEN 'bonus' THEN 20 ELSE 10 END)
+                 FROM life_done x JOIN life_tasks t ON t.id = x.task_id WHERE x.day = c.day), 0) AS task_xp
+FROM life_cal c
+LEFT JOIN life_act a ON a.day = c.day
+GROUP BY c.day;
+
+-- Each day with its result and XP.
+DROP VIEW IF EXISTS v_life_days;
+CREATE VIEW v_life_days AS
+SELECT f.*,
+       CASE WHEN f.min_total > 0 AND f.min_done = f.min_total AND (f.core_total = 0 OR f.core_done >= 0.8 * f.core_total) THEN 'full'
+            WHEN f.min_total > 0 AND f.min_done = f.min_total THEN 'min'
+            WHEN f.day >= (SELECT last_day FROM life_span) THEN 'open'
+            ELSE 'miss' END AS status,
+       f.task_xp + CAST(round(f.study_min / 2.0) AS INTEGER)
+         + CASE WHEN f.min_total > 0 AND f.min_done = f.min_total AND (f.core_total = 0 OR f.core_done >= 0.8 * f.core_total) THEN 50 ELSE 0 END AS xp
+FROM life_day_counts f;
+
+-- The numbers on top of the page.
+-- best_run: the longest run of days that kept the streak (strong or minimum), without a gap.
+DROP VIEW IF EXISTS v_life_totals;
+CREATE VIEW v_life_totals AS
+WITH runs AS (
+    SELECT day, status,
+           julianday(day) - ROW_NUMBER() OVER (ORDER BY day) AS grp
+    FROM v_life_days WHERE status IN ('full', 'min')
+)
+SELECT (SELECT COUNT(*) FROM v_life_days)                                   AS days,
+       (SELECT COUNT(*) FROM v_life_days WHERE status = 'full')             AS strong_days,
+       (SELECT COUNT(*) FROM v_life_days WHERE status = 'min')              AS min_days,
+       (SELECT COUNT(*) FROM v_life_days WHERE status = 'miss')             AS missed_days,
+       (SELECT CASE WHEN COUNT(*) > 0 THEN 100.0 * SUM(status IN ('full', 'min')) / COUNT(*) ELSE 0 END
+        FROM v_life_days WHERE status <> 'open')                            AS success_pct,
+       COALESCE((SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM runs GROUP BY grp)), 0) AS best_run,
+       COALESCE((SELECT json_extract(value, '$.best') FROM meta WHERE key = 'life'), 0) AS best_streak_phone,
+       (SELECT COALESCE(SUM(study_min), 0) FROM v_life_days)                AS study_min,
+       (SELECT COALESCE(AVG(study_min), 0) FROM v_life_days)                AS study_avg_min,
+       (SELECT COALESCE(SUM(xp), 0) FROM v_life_days)                       AS xp,
+       (SELECT COALESCE(SUM(gym), 0) FROM v_life_days)                      AS gym_days,
+       (SELECT CASE WHEN SUM(prayers_total) > 0 THEN 100.0 * SUM(prayers_done) / SUM(prayers_total) ELSE 0 END FROM v_life_days) AS prayers_pct,
+       (SELECT COUNT(*) FROM life_days)                                     AS all_days,
+       (SELECT from_day FROM life_span)                                     AS from_day,
+       (SELECT to_day FROM life_span)                                       AS to_day;
+
+-- Result of each week: how many strong, minimum, missed and open days.
+DROP VIEW IF EXISTS v_life_status_week;
+CREATE VIEW v_life_status_week AS
+SELECT week_start,
+       SUM(status = 'full') AS full_days, SUM(status = 'min') AS min_days,
+       SUM(status = 'miss') AS miss_days, SUM(status = 'open') AS open_days,
+       COUNT(*) AS days, SUM(xp) AS xp, SUM(study_min) AS study_min, SUM(gym) AS gym_days,
+       CASE WHEN SUM(prayers_total) > 0 THEN 100.0 * SUM(prayers_done) / SUM(prayers_total) ELSE 0 END AS prayers_pct,
+       CASE WHEN SUM(tasks_total) > 0 THEN 100.0 * SUM(tasks_done) / SUM(tasks_total) ELSE 0 END AS tasks_pct
+FROM v_life_days
+GROUP BY week_start
+ORDER BY week_start;
+
+-- XP day by day and added up.
+DROP VIEW IF EXISTS v_life_xp;
+CREATE VIEW v_life_xp AS
+SELECT day, xp, status,
+       SUM(xp) OVER (ORDER BY day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS total_xp
+FROM v_life_days
+ORDER BY day;
+
+-- Study time per subject (only done sessions).
+DROP VIEW IF EXISTS v_life_subjects;
+CREATE VIEW v_life_subjects AS
+WITH s AS (
+    SELECT CASE WHEN COALESCE(TRIM(st.subject), '') = '' THEN 'Ohne Fach' ELSE TRIM(st.subject) END AS subject,
+           st.minutes
+    FROM life_study st JOIN life_cal c ON c.day = st.day
+    WHERE st.ok = 1
+)
+SELECT subject, SUM(minutes) AS minutes, COUNT(*) AS sessions,
+       100.0 * SUM(minutes) / (SELECT SUM(minutes) FROM s) AS share_pct
+FROM s
+GROUP BY lower(subject)
+ORDER BY minutes DESC;
+
+-- When studying starts: sessions and minutes per hour of the day (gaps filled).
+DROP VIEW IF EXISTS v_life_study_hours;
+CREATE VIEW v_life_study_hours AS
+WITH RECURSIVE s AS (
+    SELECT CAST(substr(st.at, 1, 2) AS INTEGER) AS hour, st.minutes
+    FROM life_study st JOIN life_cal c ON c.day = st.day
+    WHERE st.ok = 1 AND st.at IS NOT NULL AND length(st.at) >= 2
+),
+h(hour) AS (
+    SELECT MIN(hour) FROM s
+    UNION ALL
+    SELECT h.hour + 1 FROM h WHERE h.hour < (SELECT MAX(hour) FROM s)
+)
+SELECT h.hour, COUNT(s.hour) AS sessions, COALESCE(SUM(s.minutes), 0) AS minutes
+FROM h LEFT JOIN s ON s.hour = h.hour
+WHERE h.hour IS NOT NULL
+GROUP BY h.hour
+ORDER BY h.hour;
+
+-- Average study minutes per weekday (Monday = 1), over the days of the span.
+DROP VIEW IF EXISTS v_life_study_weekday;
+CREATE VIEW v_life_study_weekday AS
+WITH RECURSIVE w(weekday) AS (SELECT 1 UNION ALL SELECT weekday + 1 FROM w WHERE weekday < 7)
+SELECT w.weekday, COUNT(d.day) AS days,
+       COALESCE(AVG(d.study_min), 0) AS avg_min,
+       COALESCE(SUM(d.study_min), 0) AS minutes,
+       COALESCE(SUM(d.status IN ('full', 'min')), 0) AS kept_days
+FROM w LEFT JOIN v_life_days d ON d.weekday = w.weekday
+GROUP BY w.weekday
+ORDER BY w.weekday;
+
+-- The five prayers: how often each was ticked.
+DROP VIEW IF EXISTS v_life_prayers;
+CREATE VIEW v_life_prayers AS
+SELECT task_id AS prayer, text AS name, MIN(sort_order) AS sort_order,
+       COUNT(*) AS days, SUM(done) AS done,
+       CASE WHEN COUNT(*) > 0 THEN 100.0 * SUM(done) / COUNT(*) ELSE 0 END AS pct
+FROM life_act
+WHERE prayer IS NOT NULL
+GROUP BY task_id
+ORDER BY sort_order;
+
+-- Every task: how often it was done on the days the plan has it.
+DROP VIEW IF EXISTS v_life_tasks;
+CREATE VIEW v_life_tasks AS
+SELECT task_id, text, kind, section, attr, MIN(sort_order) AS sort_order,
+       COUNT(*) AS days, SUM(done) AS done,
+       CASE WHEN COUNT(*) > 0 THEN 100.0 * SUM(done) / COUNT(*) ELSE 0 END AS pct
+FROM life_act
+GROUP BY task_id
+ORDER BY sort_order;
+
+-- Morning, day and evening week by week (share of the tasks done).
+DROP VIEW IF EXISTS v_life_sections_week;
+CREATE VIEW v_life_sections_week AS
+SELECT a.section, date(a.day, 'weekday 0', '-6 days') AS week_start,
+       COUNT(*) AS tasks, SUM(a.done) AS done,
+       CASE WHEN COUNT(*) > 0 THEN 100.0 * SUM(a.done) / COUNT(*) ELSE 0 END AS pct
+FROM life_act a
+WHERE a.section IS NOT NULL
+GROUP BY a.section, week_start
+ORDER BY CASE a.section WHEN 'morgen' THEN 1 WHEN 'tag' THEN 2 ELSE 3 END, week_start;
+
+-- XP of the six attributes in the span (study counts for INT, hard sets for STR).
+DROP VIEW IF EXISTS v_life_attrs;
+CREATE VIEW v_life_attrs AS
+WITH a(attr, short, name, sort_order) AS (
+    VALUES ('int', 'INT', 'Intelligenz', 1), ('str', 'STR', 'Kraft', 2), ('vit', 'VIT', 'Vitalität', 3),
+           ('cha', 'CHA', 'Ausstrahlung', 4), ('wil', 'WIL', 'Willenskraft', 5), ('sel', 'SEL', 'Seele', 6)
+)
+SELECT a.attr, a.short, a.name,
+       COALESCE((SELECT SUM(CASE t.kind WHEN 'min' THEN 15 WHEN 'bonus' THEN 20 ELSE 10 END)
+                 FROM life_done x JOIN life_tasks t ON t.id = x.task_id JOIN life_cal c ON c.day = x.day
+                 WHERE t.attr = a.attr), 0)
+       + CASE a.attr WHEN 'int' THEN (SELECT COALESCE(SUM(CAST(round(study_min / 2.0) AS INTEGER)), 0) FROM v_life_days)
+                     WHEN 'str' THEN (SELECT COALESCE(SUM(sets), 0) FROM v_life_days)
+                     ELSE 0 END AS xp
+FROM a
+ORDER BY a.sort_order;
+
+-- Training next to the rest of the day, week by week: workouts (from the
+-- imported workouts), study hours, prayers, strong days.
+DROP VIEW IF EXISTS v_life_balance_week;
+CREATE VIEW v_life_balance_week AS
+SELECT w.week_start, w.days,
+       (SELECT COUNT(*) FROM workout_facts f WHERE f.week_start = w.week_start) AS workouts,
+       w.study_min, w.prayers_pct, w.full_days, w.full_days + w.min_days AS kept_days, w.tasks_pct
+FROM v_life_status_week w
+ORDER BY w.week_start;
+
+-- Does training go together with the rest of the day? Days with a workout
+-- compared with days without one.
+DROP VIEW IF EXISTS v_life_gym_effect;
+CREATE VIEW v_life_gym_effect AS
+SELECT CASE WHEN d.day IN (SELECT day FROM workout_facts) OR d.gym = 1 THEN 1 ELSE 0 END AS trained,
+       COUNT(*) AS days,
+       AVG(d.study_min) AS avg_study_min,
+       100.0 * AVG(d.status IN ('full', 'min')) AS kept_pct,
+       100.0 * AVG(d.status = 'full') AS strong_pct,
+       CASE WHEN SUM(d.prayers_total) > 0 THEN 100.0 * SUM(d.prayers_done) / SUM(d.prayers_total) ELSE 0 END AS prayers_pct,
+       AVG(d.xp) AS avg_xp
+FROM v_life_days d
+WHERE d.status <> 'open'
+GROUP BY trained
+ORDER BY trained DESC;

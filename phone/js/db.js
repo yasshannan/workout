@@ -12,6 +12,7 @@
 //   archive        one short line per workout that was exported and removed
 //   exerciseStats  per exercise: records and "last time", kept after workouts are removed
 //   meta           small key/value things: settings, last export, the running workout …
+//   days           one record per day of the "Heute" part: ticked tasks, prayers, study time
 //
 // ┌──────────────────────────────────────────────────────────────────────────┐
 // │  YOUR DATA SURVIVES EVERY UPDATE. Rules for every future change:          │
@@ -28,7 +29,7 @@
 // └──────────────────────────────────────────────────────────────────────────┘
 
 const DB_NAME = 'workout-tracker';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 /**
  * One step per database version. Step n turns a version n-1 database into
@@ -51,6 +52,9 @@ const MIGRATIONS = {
   },
   3: (database, has) => {             // body measurements
     if (!has('measurements')) database.createObjectStore('measurements', { keyPath: 'id' });
+  },
+  4: (database, has) => {             // the days of the "Heute" part (from Life Reset)
+    if (!has('days')) database.createObjectStore('days', { keyPath: 'date' });
   },
 };
 

@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS state (
     sel_muscle   TEXT,                          -- muscle shown on the Muscles page
     formula      TEXT NOT NULL DEFAULT 'epley', -- 'epley' or 'brzycki'
     level        TEXT NOT NULL DEFAULT 'intermediate', -- 'beginner', 'intermediate', 'advanced' or 'custom'
-    theme        TEXT NOT NULL DEFAULT 'auto',  -- 'auto', 'light' or 'dark'
+    theme        TEXT NOT NULL DEFAULT 'cyber', -- 'cyber' (since 1.2), 'auto', 'light' or 'dark'
     animations   INTEGER NOT NULL DEFAULT 1,
     known_until  TEXT                           -- day of the newest export that was imported
 );
@@ -198,6 +198,47 @@ CREATE TABLE IF NOT EXISTS import_log (
 CREATE TABLE IF NOT EXISTS imported_files (
     path     TEXT PRIMARY KEY,
     modified TEXT NOT NULL
+);
+
+-- The "Heute" part of the phone (daily plan from Life Reset), since app 1.2.
+-- One row per day that was exported (a day runs from 4:00 to 4:00 local time).
+CREATE TABLE IF NOT EXISTS life_days (
+    day        TEXT PRIMARY KEY,                -- 'YYYY-MM-DD'
+    blocks     INTEGER NOT NULL DEFAULT 0,      -- old Life Reset focus blocks of 50 minutes
+    sets       INTEGER NOT NULL DEFAULT 0,      -- hard sets of the workouts finished that day
+    updated_at TEXT NOT NULL,
+    raw_json   TEXT NOT NULL
+);
+-- The ticked tasks of each day.
+CREATE TABLE IF NOT EXISTS life_done (
+    day     TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    PRIMARY KEY (day, task_id)
+);
+-- Study sessions: start (local HH:MM), minutes, subject, done or only planned.
+CREATE TABLE IF NOT EXISTS life_study (
+    day        TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    at         TEXT,
+    minutes    INTEGER NOT NULL DEFAULT 0,
+    subject    TEXT,
+    ok         INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (day, sort_order)
+);
+-- The tasks of the plan, as the newest file describes them.
+-- days: weekdays like ',1,4,' (0 = Sunday), NULL = every day.
+CREATE TABLE IF NOT EXISTS life_tasks (
+    id         TEXT PRIMARY KEY,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    text       TEXT NOT NULL,
+    kind       TEXT NOT NULL,                   -- min, core, bonus
+    section    TEXT,                            -- morgen, tag, abend
+    attr       TEXT,                            -- int, str, vit, cha, wil, sel
+    prayer     TEXT,
+    days       TEXT,
+    since      TEXT,
+    study      INTEGER NOT NULL DEFAULT 0,
+    gym        INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_sets_workout ON sets (workout_id);

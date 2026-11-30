@@ -139,6 +139,22 @@ export function toast(message) {
   setTimeout(() => el.remove(), 2600);
 }
 
+/** A message with a "Rückgängig" button (5 seconds), after deleting something. */
+export function undoToast(message, onUndo) {
+  document.querySelectorAll('.toast').forEach((el) => el.remove());
+  const button = h('button', { class: 'toast-undo', type: 'button' }, 'Rückgängig');
+  const el = h('div', { class: 'toast undo', role: 'status' }, h('span', {}, message), button);
+  let used = false;
+  button.addEventListener('click', async () => {
+    if (used) return;
+    used = true;
+    el.remove();
+    await onUndo();
+  });
+  document.body.append(el);
+  setTimeout(() => el.remove(), 5000);
+}
+
 /**
  * A small dialog that slides up from the bottom. It closes with a tap next to
  * it or by pulling it down. build(close) returns the content; call close() to dismiss it.

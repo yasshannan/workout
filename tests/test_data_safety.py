@@ -77,6 +77,17 @@ def compare(before, after, label):
                 # what must stay is WHICH workout is running
                 keeps({"workoutId": (record["value"] or {}).get("workoutId")}, now[key]["value"] or {}, f"{label}: meta/active")
                 continue
+            if name == "meta" and key == "life":
+                # the Heute part's own record lives on: new badges are added to the seen list and
+                # updatedAt moves on; everything else must stay, and no seen badge may vanish
+                old_life = dict(record["value"] or {}); new_life = dict(now[key]["value"] or {})
+                seen_old = old_life.pop("badgesSeen", None) or []; seen_new = new_life.get("badgesSeen") or []
+                old_life.pop("updatedAt", None)
+                lost = [b for b in seen_old if b not in seen_new]
+                if lost:
+                    problems.append(f"{label}: meta/life lost seen badges {lost}")
+                keeps(old_life, new_life, f"{label}: meta/life")
+                continue
             keeps(record, now[key], f"{label}: {name}/{key}")
 
 
@@ -105,6 +116,7 @@ with sync_playwright() as p:
 
         # ---------- 2. the newest app on this saved database ----------
         ctx = browser.new_context(viewport={"width": 393, "height": 798}, is_mobile=True, has_touch=True, accept_downloads=True)
+        ctx.add_init_script("try { localStorage.setItem('lr.boot', 'off'); } catch (e) {}")   # no boot text, no first-start tour
         page = ctx.new_page()
         page.on("pageerror", lambda e: problems.append(f"page error: {e}"))
         page.goto(BLANK)

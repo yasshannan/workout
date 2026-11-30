@@ -103,7 +103,7 @@ Item {
                 height: chart.plotH * (modelData.value / chart.yMax) * bar.t
                 y: bar.height - height
                 radius: Math.min(4, width / 2)
-                color: modelData.gold ? Theme.gold : Theme.text
+                color: modelData.gold ? Theme.gold : Theme.accent
                 opacity: (modelData.faded ? 0.4 : 0.9) * (chart.hovered === -1 || chart.hovered === index ? 1 : 0.5)
                 Behavior on opacity { NumberAnimation { duration: Theme.fast } }
             }

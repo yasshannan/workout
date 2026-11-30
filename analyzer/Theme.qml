@@ -4,9 +4,10 @@ import QtQuick
 // Theme : colours, sizes, animation speeds and text formatting, in one place.
 // Every other QML file reads them as Theme.something.
 QtObject {
-    // ---------- light or dark ----------
-    property string mode: "auto"          // "auto", "light" or "dark" (saved in the database)
+    // ---------- light, dark or cyberpunk ----------
+    property string mode: "auto"          // "auto", "light", "dark" or "cyber" (saved in the database)
     property bool systemLight: true       // set by Main.qml from the Windows setting
+    readonly property bool cyber: mode === "cyber"
     readonly property bool lightMode: mode === "auto" ? systemLight : mode === "light"
 
     // ---------- the four greys of the original Main.qml ----------
@@ -15,19 +16,26 @@ QtObject {
     readonly property color reallyLight: "#e7e7e7"
     readonly property color light: "#e0e0e0"
 
-    readonly property color bg: lightMode ? reallyLight : reallyDark      // behind everything
-    // cards are lighter than the page in both modes, so they stand out clearly
-    readonly property color surface: lightMode ? "#f6f6f6" : "#2c2c2c"     // cards and the sidebar
-    readonly property color text: lightMode ? dark : light
-    readonly property color muted: lightMode ? "#6a6a6a" : "#a3a3a3"      // secondary text
-    readonly property color line: lightMode ? "#c4c4c4" : "#454545"       // borders and grid lines
-    readonly property color hover: alpha(text, 0.09)
+    // Cyberpunk: the colours of the phone app (Life Reset): dim neon on near-black.
+    readonly property color cyan: "#4FB3BF"
+    readonly property color pink: "#B04C7C"
+    readonly property color violet: "#6C6299"
+    readonly property color soul: "#E2D9C4"
+
+    readonly property color bg: cyber ? "#07090B" : lightMode ? reallyLight : reallyDark      // behind everything
+    // cards are lighter than the page in all modes, so they stand out clearly
+    readonly property color surface: cyber ? "#0D1115" : lightMode ? "#f6f6f6" : "#2c2c2c"     // cards and the sidebar
+    readonly property color text: cyber ? "#C5CDD3" : lightMode ? dark : light
+    readonly property color muted: cyber ? "#8794A0" : lightMode ? "#6a6a6a" : "#a3a3a3"      // secondary text
+    readonly property color line: cyber ? "#222C34" : lightMode ? "#c4c4c4" : "#454545"       // borders and grid lines
+    readonly property color hover: alpha(cyber ? cyan : text, 0.10)
+    readonly property color accent: cyber ? cyan : text                    // headings, the chosen page, the main line of a chart
 
     // The only colours besides grey: the three states of a muscle.
-    readonly property color ok: lightMode ? "#2f7d4f" : "#5fbf86"         // in range
-    readonly property color warn: lightMode ? "#a86a12" : "#e0a84a"       // below target
-    readonly property color high: lightMode ? "#b3392c" : "#e8776b"       // very high
-    readonly property color gold: lightMode ? "#b8860b" : "#f2c14e"       // records, same as on the phone
+    readonly property color ok: cyber ? "#5E9E80" : lightMode ? "#2f7d4f" : "#5fbf86"         // in range
+    readonly property color warn: cyber ? "#C9A24A" : lightMode ? "#a86a12" : "#e0a84a"       // below target
+    readonly property color high: cyber ? "#B0454F" : lightMode ? "#b3392c" : "#e8776b"       // very high
+    readonly property color gold: cyber ? "#D9B45A" : lightMode ? "#b8860b" : "#f2c14e"       // records, same as on the phone
 
     readonly property int radius: 8                                        // corner radius, as in the original button
 
@@ -47,7 +55,7 @@ QtObject {
     // Colours for charts with several parts (stacked bars, rings), in this order.
     // They stay apart in light and dark mode and match the four greys of the app.
     function seriesColor(i) {
-        var list = [text, ok, warn, muted, high, gold]
+        var list = cyber ? [cyan, ok, warn, pink, violet, gold] : [text, ok, warn, muted, high, gold]
         return list[((i % list.length) + list.length) % list.length]
     }
 

@@ -1,512 +1,578 @@
-// workout.js — the running workout. No HTML in here.
+// screens/workout.js — the running workout. It is used between sets, so the
+// important button ("Satz speichern") is big and alone.
 //
-// It answers: is there an unfinished workout, how do I start and finish one,
-// log a set, and how long has the rest been running?
+// The screen is drawn again completely (paint) after every action. In between,
+// only the clocks change; the clock (clock.js) updates them.
 //
-// AUTOSAVE: every function that changes something ends with persist() or
-// saveState(), which writes to the database at once. If the app is closed in
-// the middle of a workout nothing is lost: getActive() finds it again.
+// GOLD
+//   a set that beats your history (heaviest, best estimated 1RM, most reps at
+//   a weight) turns gold with a ★; an exercise card turns gold when you moved
+//   more kilograms than ever before WITH THE SAME NUMBER OF SETS.
 
-import * as db from './db.js';
-import { uuid, nowIso } from './util.js';
-import { settings } from './settings.js';
-import { getExercise } from './library.js';
-import { setVolumeKg, hardSetValue, weightStep, effectiveReps, roundKg } from './format.js';
-import { getLastSession } from './records.js';
-import { setWakeLock, vibrate, flashScreen } from './device.js';
+import { h, fill, go, formatDuration, formatCountdown, formatDate, formatThousands, toast, openSheet, confirmSheet, reducedMotion, undoToast } from '../util.js';
+import * as W from '../workout.js';
+import { getExercise, saveSetup } from '../library.js';
+import { formatSet, formatRepTarget, formatWeight, formatNumber, parseNumber, repUnit, UNIT_SHORT, weightStep } from '../format.js';
+import { loadRecords, findNewRecords, volumeComparison, getLastSession, loadTrends, sessionScore, addTrendPoint, localDay } from '../records.js';
+import { latestBodyWeightKg } from '../bodyWeights.js';
+import { onTick } from '../clock.js';
+import { setFields, setRows, draftFromSet, readDraft, recordText, sparkline } from '../components.js';
+import { openExercisePicker } from '../dialogs/exercisePicker.js';
+import { openExerciseEditor } from '../dialogs/exerciseEditor.js';
+import { openSetSheet } from '../dialogs/setSheet.js';
+import { tap, flashScreen } from '../device.js';
+import { settings } from '../settings.js';
 
-/* ---------- The active (unfinished) workout ----------
- *
- * current = { workout, state } or null
- *   workout  the record exactly as it is stored and exported
- *   state    things only the phone needs while the workout runs:
- *     entryId        which exercise card is open
- *     setStartedAt   timestamp if "Start set" was tapped, else null
- *     restExpanded   is the rest panel shown big (normally it is one slim bar)?
- *     signalledSetId the set whose "rest is over" signal already fired
- *     plan           per exercise card: { targetSets, restSec, repsMin, repsMax }
- *     warmups        per exercise card: warm-up sets still to do [{ weightKg, reps }]
- */
-let current = null;
-let loaded = false;
+let root = null;                 // the element this screen draws into
+let active = null;               // { workout, state } from workout.js
+let lastSessions = new Map();    // exercise id → what was done last time (or null)
+let drafts = new Map();          // card id → what is typed in for the next set
+let history = new Map();         // exercise id → your records before this workout
+let newRecords = new Map();      // set id → record, for sets of today that beat the history
+let bodyWeightKg = null;         // for the volume of body-weight exercises
+let rest = null;                 // the elements of the rest bar
+let note = null;                 // { entryId, text }: the latest record, shown inside its card
+let trends = new Map();          // exercise id → the best set of the last sessions (records.js, loadTrends)
+const openCues = new Set();      // exercises whose "Technik" tips are unfolded
 
-/** The unfinished workout, or null. Reads the database only the first time. */
-export async function getActive() {
-  if (!loaded) {
-    loaded = true;
-    const state = await db.getMeta('active', null);
-    const workout = state ? await db.get('workouts', state.workoutId) : null;
-    current = workout && !workout.finishedAt && !workout.deletedAt ? { workout, state } : null;
+export async function render(container) {
+  root = container;
+  active = await W.getActive();
+  if (!active) { go('#/home'); return null; }
+  lastSessions = new Map();
+  drafts = new Map();
+  note = null;
+  bodyWeightKg = await latestBodyWeightKg();
+  history = await loadRecords(active.workout.id, bodyWeightKg);
+  trends = await loadTrends(active.workout.id);
+  await paint();
+  const stopTicking = onTick(updateRest);
+  return () => { stopTicking(); rest = null; };      // called when the screen is left
+}
+
+/* ---------- Drawing ---------- */
+
+async function paint() {
+  const { workout } = active;
+  for (const entry of workout.exercises) {
+    if (!lastSessions.has(entry.exerciseId)) {
+      lastSessions.set(entry.exerciseId, await getLastSession(entry.exerciseId, workout.id));
+    }
   }
-  return current;
+  const timings = W.setTimings(workout);
+  newRecords = findNewRecords(workout, history);
+  const empty = workout.exercises.length === 0;
+  const scrollY = window.scrollY;
+
+  fill(root,
+    h('header', { class: 'topbar' },
+      h('button', { class: 'btn ghost', onclick: () => go('#/home') }, '‹ Start'),
+      h('div', { class: 'clock', 'aria-label': 'Trainingszeit', dataset: { since: workout.startedAt } },
+        formatDuration(Date.now() - Date.parse(workout.startedAt)))),
+    h('input', {
+      type: 'text', value: workout.name, 'aria-label': 'Name des Trainings',
+      onchange: (event) => W.changeActive((w) => { w.name = event.target.value.trim() || 'Training'; }),
+    }),
+    workout.exercises.map((entry, index) => entryCard(entry, timings, index)),
+    empty ? h('p', { class: 'muted center' }, 'Füge deine erste Übung hinzu.') : null,
+    h('button', { class: empty ? 'btn block big' : 'btn block secondary', onclick: addExercise }, '+ Übung hinzufügen'),
+    h('label', { class: 'field' }, h('span', {}, 'Notizen zum Training'),
+      h('textarea', { value: workout.notes, onchange: (event) => W.changeActive((w) => { w.notes = event.target.value; }) })),
+    h('button', { class: 'btn block', onclick: finish }, 'Training beenden'),
+    h('div', { class: 'spacer' }),
+    h('button', { class: 'btn ghost block', onclick: discard }, 'Training verwerfen'),
+    h('div', { class: 'rest-spacer' }),
+    restBar());
+
+  window.scrollTo(0, scrollY);
+  updateRest(Date.now());
 }
 
-/** The id of the running workout, or null (without reading the database). */
-export function activeWorkoutId() {
-  return current ? current.workout.id : null;
+/** One exercise card. Only the open card shows its sets and the input fields. */
+function entryCard(entry, timings, index) {
+  const { state, workout } = active;
+  const exercise = getExercise(entry.exerciseId);
+  const plan = state.plan[entry.id] || {};
+  const done = entry.sets.filter((set) => set.type === 'work').length;
+  const target = formatRepTarget(plan.repsMin, plan.repsMax);
+  const countText = (plan.targetSets ? `${done} von ${plan.targetSets} Sätzen` : `${done} ${done === 1 ? 'Satz' : 'Sätze'}`)
+    + (target ? ` · ${target} ${UNIT_SHORT[repUnit(exercise)]}` : '');
+
+  const comparison = volumeComparison(workout, entry.exerciseId, history.get(entry.exerciseId), bodyWeightKg);
+  const gold = Boolean(comparison && comparison.gold);
+  const estimated = exercise && exercise.loadType !== 'external' ? ' (geschätzt)' : '';
+  const volumeLine = comparison
+    ? h('div', { class: gold ? 'volume-line gold-text' : 'volume-line' },
+        gold ? '★ Volumenrekord' : 'Volumen',
+        ` (${comparison.sets} ${comparison.sets === 1 ? 'Satz' : 'Sätze'})${estimated}: `,
+        `${formatThousands(comparison.todayKg)} kg / Bestwert ${formatThousands(comparison.bestKg)} kg`)
+    : null;
+  const recordLine = note && note.entryId === entry.id ? h('div', { class: 'record-note', role: 'status' }, note.text) : null;
+
+  const group = W.supersetOf(workout, entry);
+  const supersetTag = entry.supersetGroup
+    ? h('span', { class: 'tag' }, `Supersatz ${entry.supersetGroup} · ${group.indexOf(entry) + 1}/${group.length}`)
+    : null;
+  const top = h('div', { class: 'entry-top' },
+    h('button', { class: 'entry-head', onclick: () => chooseEntry(entry) },
+      h('span', { class: 'entry-name' }, exercise ? exercise.name : 'Unbekannte Übung'),
+      h('span', { class: 'muted small' }, countText, supersetTag ? ' ' : '', supersetTag)),
+    h('button', { class: 'btn ghost', 'aria-label': 'Optionen der Übung', onclick: () => entryMenu(entry, exercise, index) }, '⋯'));
+
+  const linked = index > 0 && entry.supersetGroup && entry.supersetGroup === workout.exercises[index - 1].supersetGroup;
+  const cardClass = `card${gold ? ' gold' : ''}${linked ? ' linked' : ''}`;
+  if (entry.id !== state.entryId) return h('section', { class: cardClass }, top, volumeLine, recordLine);
+
+  const running = Boolean(state.setStartedAt);
+  return h('section', { class: `${cardClass} open`, id: 'open-entry' },
+    top,
+    exercise && exercise.setup ? h('div', { class: 'setup-line' }, `⚙ ${exercise.setup}`) : null,
+    cuesLine(exercise),
+    h('div', { class: 'last-time' }, lastTimeText(entry, exercise), bestText(entry, exercise)),
+    trendLine(entry, exercise),
+    progressionLine(entry, exercise, plan),
+    volumeLine,
+    recordLine,
+    setRows(entry, exercise, timings, (set) => editSet(entry, set, exercise), newRecords),
+    warmupLine(entry, exercise),
+    h('div', { class: 'next-set' },
+      setFields(draftFor(entry), exercise, { repTarget: target }),
+      h('button', { class: 'btn block big', id: 'log-set', onclick: () => logSet(entry, exercise) }, '✓ Satz speichern'),
+      nextButton(entry, plan, done),
+      running && timedTarget(entry, exercise)
+        ? countdownPanel(entry, exercise)
+        : running
+          ? h('button', { class: 'btn ghost block small', onclick: cancelSet },
+              '■ Satz läuft ', h('span', { dataset: { since: state.setStartedAt } }, formatDuration(Date.now() - Date.parse(state.setStartedAt))),
+              ' · abbrechen')
+          : h('button', { class: 'btn ghost block small', onclick: startSet },
+              timedTarget(entry, exercise) ? `▶ Countdown starten (${timedTarget(entry, exercise)} s)` : '▶ Satz starten (misst die Satzdauer)')),
+    h('label', { class: 'field' }, h('span', {}, 'Notizen zur Übung'),
+      h('textarea', { value: entry.notes, onchange: (event) => W.changeActive(() => { entry.notes = event.target.value; }) })));
 }
 
-/** Write the workout and its state to the database. */
-async function persist() {
-  renumber(current.workout);
-  current.workout.updatedAt = nowIso();
-  await db.put('workouts', current.workout);
-  await db.setMeta('active', current.state);
+/**
+ * Once the planned sets of this exercise are done: "Weiter: Lat Pulldown ›" opens the
+ * next exercise that still has sets to do, so you don't have to scroll for it.
+ */
+function nextButton(entry, plan, done) {
+  if (!plan.targetSets || done < plan.targetSets) return null;
+  const { workout, state } = active;
+  const index = workout.exercises.indexOf(entry);
+  const next = [...workout.exercises.slice(index + 1), ...workout.exercises.slice(0, index)].find((other) => {
+    const wanted = (state.plan[other.id] || {}).targetSets;
+    const sets = other.sets.filter((set) => set.type === 'work').length;
+    return wanted ? sets < wanted : sets === 0;
+  });
+  if (!next) return null;
+  const exercise = getExercise(next.exerciseId);
+  return h('button', {
+    class: 'btn block secondary next-exercise',
+    onclick: async () => {
+      await chooseEntry(next);
+      const card = document.getElementById('open-entry');
+      if (card) card.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    },
+  }, h('span', { class: 'next-name' }, `Weiter: ${exercise ? exercise.name : 'nächste Übung'}`), '›');
 }
 
-/** Write only the state (when the workout itself did not change). */
-function saveState() {
-  return db.setMeta('active', current.state);
+/**
+ * Exercises held for a time (plank, dead hang, farmer's walk): the target in
+ * seconds is what is in the field (pre-filled from last time or the template).
+ */
+function timedTarget(entry, exercise) {
+  if (repUnit(exercise) !== 'seconds') return 0;
+  const sec = Math.round(parseNumber(draftFor(entry).reps));
+  return sec > 0 ? sec : 0;
 }
 
-/** Keep the "order" numbers equal to the position in the list. */
-export function renumber(workout) {
-  workout.exercises.forEach((entry, i) => {
-    entry.order = i;
-    entry.sets.forEach((set, j) => { set.order = j; });
+/** The running countdown of a timed set: big numbers, then "+0:05" after the target. */
+function countdownPanel(entry, exercise) {
+  const target = timedTarget(entry, exercise);
+  const clock = h('span', { class: 'countdown-clock', dataset: { countdown: active.state.setStartedAt, targetSec: String(target) } }, formatDuration(target * 1000));
+  clock.addEventListener('countdown-done', () => {
+    flashScreen();                                   // seen from the floor: the edge of the screen lights up
+    if (settings().vibrateOn) tap();                 // only works if iOS allows it (no tap here)
+  });
+  return h('div', { class: 'countdown' },
+    h('div', { class: 'countdown-label' }, `Countdown · Ziel ${target} s`),
+    clock,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn secondary', onclick: cancelSet }, 'Abbrechen'),
+      h('button', { class: 'btn', onclick: () => logSet(entry, exercise) }, '✓ Fertig')),
+    h('div', { class: 'small muted' }, 'Beim Speichern wird die gemessene Zeit eingetragen.'));
+}
+
+/** "Letztes Mal (Mo., 9. Nov.): 60 kg × 8 · 60 kg × 8 · 60 kg × 7" */
+function lastTimeText(entry, exercise) {
+  const last = lastSessions.get(entry.exerciseId);
+  if (!last) return 'Erstes Mal bei dieser Übung.';
+  const workSets = last.sets.filter((set) => set.type !== 'warmup');
+  const shown = workSets.length ? workSets : last.sets;
+  return `Letztes Mal (${formatDate(last.startedAt)}): ${shown.map((set) => formatSet(set, exercise)).join(' · ')}`;
+}
+
+/** "Bestwert: 70 kg × 6" — the heaviest set you ever did, the thing to beat. */
+function bestText(entry, exercise) {
+  const record = history.get(entry.exerciseId);
+  if (!record || !record.bestSet || (exercise && exercise.loadType === 'assisted')) return null;
+  return h('div', {}, `Bestwert: ${formatSet(record.bestSet, exercise)}`);
+}
+
+/**
+ * "Technik": the short tips of the exercise, folded away until tapped. Stays
+ * open for that exercise while the app runs.
+ */
+function cuesLine(exercise) {
+  if (!exercise || !exercise.cues || exercise.cues.length === 0) return null;
+  return h('details', {
+    class: 'cues',
+    open: openCues.has(exercise.id),
+    ontoggle: (event) => { if (event.target.open) openCues.add(exercise.id); else openCues.delete(exercise.id); },
+  },
+  h('summary', {}, 'Technik'),
+  h('ul', {}, exercise.cues.map((cue) => h('li', {}, cue))));
+}
+
+/**
+ * "Trend: +6 % in 8 Trainings" with a small line: the best set of each of the
+ * last sessions (and of today, in gold, once there is a working set).
+ */
+function trendLine(entry, exercise) {
+  let points = trends.get(entry.exerciseId) || [];
+  const today = sessionScore(entry.sets, exercise);
+  if (today !== null) points = addTrendPoint(points, localDay(active.workout.startedAt), today);
+  if (points.length < 3) return null;
+  const first = points[0].s;
+  const last = points[points.length - 1].s;
+  const change = ((last / first) - 1) * 100;
+  const sign = change > 0.05 ? '+' : change < -0.05 ? '−' : '±';
+  return h('div', { class: 'trend-line' },
+    sparkline(points.map((point) => point.s), { markLast: today !== null }),
+    h('span', {}, `Trend: ${sign}${formatNumber(Math.abs(change), 0)} % in ${points.length} Trainings`));
+}
+
+/** "↑ Letztes Mal alle Sätze ≥ 12 → +2,5 kg" before the first working set. */
+function progressionLine(entry, exercise, plan) {
+  if (entry.sets.some((set) => set.type === 'work')) return null;
+  const last = lastSessions.get(entry.exerciseId);
+  const step = W.progression(last, plan, exercise);
+  if (step) return h('div', { class: 'progress-line' }, `↑ ${step.text}`);
+  // inside a rep range: one more rep than last time, until the top is reached in every set
+  if (last && plan && plan.repsMax > plan.repsMin && repUnit(exercise) === 'reps' && last.sets.some((set) => set.type === 'work')) {
+    return h('div', { class: 'progress-line' }, `↑ Heute je 1 Wdh. mehr als letztes Mal · bei ${plan.repsMax} in allen Sätzen kommt mehr Gewicht`);
+  }
+  return null;
+}
+
+/** Plan warm-ups (before the first working set), or show the ones still to do. */
+function warmupLine(entry, exercise) {
+  const planned = W.plannedWarmups(entry.id);
+  if (planned.length > 0) {
+    return h('div', { class: 'warmup-line' },
+      h('span', {}, `Aufwärmen: noch ${planned.map((set) => `${formatWeight(set.weightKg)} × ${set.reps}`).join(' · ')}`),
+      h('button', { class: 'btn ghost small fixed', onclick: () => setWarmups(entry, []) }, 'Überspringen'));
+  }
+  if (entry.sets.length > 0) return null;
+  const draft = draftFor(entry);
+  const workKg = parseNumber(draft.weight);
+  const suggestion = W.warmupPlan(workKg, exercise);
+  if (suggestion.length === 0) return null;
+  const work = { weightKg: workKg, reps: parseNumber(draft.reps) || null };
+  return h('button', { class: 'btn secondary block small', onclick: () => setWarmups(entry, suggestion, work) },
+    `Aufwärmsätze für ${formatWeight(workKg)} planen (${suggestion.length})`);
+}
+
+/** What is typed in for the next set, pre-filled so that usually nothing needs typing. */
+function draftFor(entry) {
+  if (!drafts.has(entry.id)) {
+    const guess = W.prefill(entry, lastSessions.get(entry.exerciseId), active.state.plan[entry.id], getExercise(entry.exerciseId));
+    drafts.set(entry.id, draftFromSet(guess));
+  }
+  return drafts.get(entry.id);
+}
+
+/* ---------- The rest bar at the bottom ---------- */
+
+function restBar() {
+  const label = h('span', { class: 'rest-label' }, 'Pause');
+  const time = h('span', { class: 'rest-time' }, '0:00');
+  const target = h('span', { class: 'rest-target' }, '');
+  const fillBar = h('div', { class: 'rest-bar-fill' });
+  // the ring of the cyberpunk look (hidden in Hell and Dunkel): fills up during the rest
+  const ring = h('div', { class: 'rest-ring', 'aria-hidden': 'true' });
+  ring.innerHTML = '<svg viewBox="0 0 46 46"><circle class="trk" cx="23" cy="23" r="20" transform="rotate(-90 23 23)"/>'
+    + '<circle class="val" cx="23" cy="23" r="20" stroke-dashoffset="125.7" transform="rotate(-90 23 23)"/>'
+    + '<text class="rt" x="23" y="26.5" text-anchor="middle">0:00</text></svg>';
+  const panel = h('div', { class: 'rest', hidden: true, role: 'timer' },
+    h('div', { class: 'rest-inner' },
+      h('div', { class: 'rest-bar' }, fillBar),
+      h('div', { class: 'rest-main' },
+        ring,
+        // tapping the time switches between the slim bar and big numbers
+        h('button', { class: 'rest-clock', 'aria-label': 'Pause groß oder klein anzeigen', onclick: () => expandRest(!active.state.restExpanded) },
+          label, time, target),
+        h('div', { class: 'rest-buttons' },
+          h('button', { class: 'btn small', 'aria-label': '15 Sekunden weniger', onclick: () => adjustRest(-15) }, '−15'),
+          h('button', { class: 'btn small', 'aria-label': '15 Sekunden mehr', onclick: () => adjustRest(15) }, '+15'),
+          h('button', { class: 'btn small solid', onclick: startSet }, '▶ Los')))));
+  rest = { panel, label, time, fillBar, target, ringValue: ring.querySelector('.val'), ringText: ring.querySelector('.rt') };
+  return panel;
+}
+
+/** Four times per second: refresh the countdown from the timestamps. */
+function updateRest(now) {
+  if (!rest) return;
+  const info = W.restInfo(now);
+  rest.panel.hidden = !info;
+  document.body.classList.toggle('resting', Boolean(info));
+  if (!info) return;
+  const over = info.remainingMs <= 0;
+  const group = W.supersetOf(active.workout, info.entry);
+  const changing = group.indexOf(info.entry) < group.length - 1;
+  rest.panel.classList.toggle('over', over);
+  rest.panel.classList.toggle('expanded', Boolean(active.state.restExpanded));
+  rest.label.textContent = changing ? (over ? 'Wechseln – los!' : 'Wechsel') : (over ? 'Pause vorbei – los!' : 'Pause');
+  // Before the target: count down. After it: count up ("+0:12").
+  rest.time.textContent = over ? `+${formatDuration(-info.remainingMs)}` : formatCountdown(info.remainingMs);
+  rest.ringText.textContent = rest.time.textContent;
+  rest.fillBar.style.transform = `scaleX(${Math.min(1, info.elapsedMs / info.targetMs)})`;
+  rest.ringValue.setAttribute('stroke-dashoffset', String(125.7 * (1 - Math.min(1, info.elapsedMs / info.targetMs))));
+  rest.target.textContent = `Ziel ${formatDuration(info.targetMs)}`;
+}
+
+async function adjustRest(seconds) {
+  await W.adjustRest(seconds);
+  updateRest(Date.now());
+}
+
+async function expandRest(expanded) {
+  await W.setRestExpanded(expanded);
+  updateRest(Date.now());
+}
+
+/* ---------- Actions ---------- */
+
+async function chooseEntry(entry) {
+  if (entry.id === active.state.entryId) return;
+  await W.selectEntry(entry.id);
+  await paint();
+}
+
+async function startSet() {
+  if (!active.state.entryId) return toast('Zuerst eine Übung hinzufügen');
+  await W.startSet();
+  await paint();
+  // Bring "Satz speichern" into view (above the rest bar), so it can be tapped right after the set.
+  revealAboveBars(document.getElementById('log-set'));
+}
+
+async function cancelSet() {
+  await W.cancelSet();
+  await paint();
+}
+
+async function setWarmups(entry, list, work = null) {
+  await W.setWarmups(entry.id, list, work);
+  drafts.delete(entry.id);
+  await paint();
+}
+
+async function logSet(entry, exercise) {
+  // a timed set that was started: the measured time counts
+  if (repUnit(exercise) === 'seconds' && active.state.setStartedAt && active.state.entryId === entry.id) {
+    draftFor(entry).reps = String(Math.max(1, Math.round((Date.now() - Date.parse(active.state.setStartedAt)) / 1000)));
+  }
+  const values = readDraft(draftFor(entry), exercise, toast);
+  if (!values) return;
+  if (settings().vibrateOn) tap();      // a tick you feel: the set is saved (must happen during the tap)
+  const before = volumeComparison(active.workout, entry.exerciseId, history.get(entry.exerciseId), bodyWeightKg);
+  const set = await W.logSet(entry.id, values);
+  drafts.delete(entry.id);          // the next set gets a fresh pre-fill
+  newRecords = findNewRecords(active.workout, history);
+  const after = volumeComparison(active.workout, entry.exerciseId, history.get(entry.exerciseId), bodyWeightKg);
+  const record = newRecords.get(set.id);
+  if (after && after.gold && !(before && before.gold)) note = { entryId: entry.id, text: '★ Volumenrekord bei dieser Übung!' };
+  else if (record) note = { entryId: entry.id, text: `★ Neuer Rekord: ${recordText(record)}` };
+  else note = null;
+  // In a superset the next card opened: start it with a fresh pre-fill too.
+  if (active.state.entryId !== entry.id) drafts.delete(active.state.entryId);
+  await paint();
+  if (active.state.entryId !== entry.id) {
+    const card = document.getElementById('open-entry');
+    if (card) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  } else {
+    // e.g. a record note made the card taller; after the last planned set "Weiter: …" shows too
+    revealAboveBars(document.querySelector('#open-entry .next-exercise') || document.getElementById('log-set'));
+  }
+}
+
+/**
+ * Scroll just far enough that el is not hidden behind the rest bar at the
+ * bottom (on an iPhone 15 Pro the bar and the home bar take ~110 points).
+ */
+function revealAboveBars(el) {
+  if (!el) return;
+  const rest = document.querySelector('.rest');
+  const limit = rest && !rest.hidden ? rest.getBoundingClientRect().top : window.innerHeight;
+  const gap = el.getBoundingClientRect().bottom + 12 - limit;
+  if (gap > 0) window.scrollBy({ top: gap, behavior: reducedMotion() ? 'auto' : 'smooth' });
+}
+
+function editSet(entry, set, exercise) {
+  openSetSheet({
+    set, exercise,
+    onSave: async (values) => {
+      await W.changeActive(() => { Object.assign(set, values); });
+      drafts.delete(entry.id);
+      await paint();
+    },
+    onDelete: async () => {
+      const at = entry.sets.indexOf(set);
+      await W.changeActive(() => { entry.sets = entry.sets.filter((s) => s.id !== set.id); });
+      drafts.delete(entry.id);
+      await paint();
+      undoToast('Satz gelöscht', async () => {
+        await W.changeActive(() => { entry.sets.splice(Math.min(at, entry.sets.length), 0, set); });
+        drafts.delete(entry.id);
+        await paint();
+      });
+    },
   });
 }
 
-/** The screen stays on only while a workout is running and the setting allows it. */
-export function syncWakeLock() {
-  return setWakeLock(Boolean(current) && settings().keepScreenOn);
+function addExercise() {
+  openExercisePicker({
+    onPick: async (exercise) => {
+      await W.addExercise(exercise.id);
+      await paint();
+      const card = document.getElementById('open-entry');
+      if (card) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    },
+  });
 }
 
-/** Rest target for an exercise: what was used last time, else the default from Settings. */
-async function defaultRestFor(exerciseId, excludeWorkoutId) {
-  const last = await getLastSession(exerciseId, excludeWorkoutId);
-  if (last) {
-    for (let i = last.sets.length - 1; i >= 0; i--) {
-      // (the short change time inside a superset is not a rest)
-      if (last.sets[i].targetRestSec > SUPERSET_CHANGE_SEC) return last.sets[i].targetRestSec;
-    }
-  }
-  return settings().defaultRestSec;
+/** The machine note: "Sitz 4, Griff weit, Studio A". */
+function editSetup(exercise) {
+  openSheet((close) => {
+    const input = h('input', { type: 'text', value: exercise.setup || '', placeholder: 'z. B. Sitz 4, Polster 2, Studio A', maxlength: 200 });
+    return [
+      h('h3', {}, 'Geräte-Einstellung'),
+      h('p', { class: 'small muted' }, 'Wird bei dieser Übung immer angezeigt.'),
+      input,
+      h('div', { class: 'spacer' }),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn secondary', onclick: close }, 'Abbrechen'),
+        h('button', { class: 'btn', onclick: async () => { await saveSetup(exercise.id, input.value); close(); await paint(); } }, 'Speichern')),
+    ];
+  });
 }
 
-/** Start a workout: empty, or filled from a template. */
-export async function startWorkout(template = null) {
-  if (await getActive()) return current;          // only one workout at a time
-  const now = nowIso();
-  const workout = {
-    id: uuid(),
-    name: template ? template.name : 'Training',
-    templateId: template ? template.id : null,
-    startedAt: now,
-    finishedAt: null,
-    utcOffsetMin: -new Date().getTimezoneOffset(),   // Vienna: 60 in winter, 120 in summer
-    notes: '',
-    updatedAt: now,
-    deletedAt: null,
-    exercises: [],
-  };
-  const state = { workoutId: workout.id, entryId: null, setStartedAt: null, restExpanded: false, signalledSetId: null, plan: {}, warmups: {} };
-
-  for (const item of template ? template.items : []) {
-    const exercise = getExercise(item.exerciseId);
-    if (!exercise || exercise.deletedAt) continue;
-    const entry = { id: uuid(), exerciseId: item.exerciseId, order: 0, notes: '', sets: [] };
-    if (item.supersetGroup) entry.supersetGroup = item.supersetGroup;
-    if (item.repsMin) {
-      // The rep target is also kept in the workout itself, so the export has it.
-      entry.targetRepsMin = item.repsMin;
-      entry.targetRepsMax = item.repsMax || item.repsMin;
-    }
-    workout.exercises.push(entry);
-    state.plan[entry.id] = {
-      targetSets: item.targetSets,
-      restSec: item.restSec || await defaultRestFor(item.exerciseId, workout.id),
-      repsMin: entry.targetRepsMin || null,
-      repsMax: entry.targetRepsMax || null,
-    };
-  }
-  if (workout.exercises.length > 0) state.entryId = workout.exercises[0].id;
-
-  current = { workout, state };
-  await persist();
-  // Ask the browser to protect our data from automatic clean-up.
-  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  await syncWakeLock();
-  return current;
-}
-
-/** Add an exercise to the running workout and open its card. */
-export async function addExercise(exerciseId) {
-  const { workout, state } = current;
-  const entry = { id: uuid(), exerciseId, order: 0, notes: '', sets: [] };
-  workout.exercises.push(entry);
-  state.plan[entry.id] = { targetSets: null, restSec: await defaultRestFor(exerciseId, workout.id), repsMin: null, repsMax: null };
-  state.entryId = entry.id;
-  state.setStartedAt = null;
-  await persist();
-  return entry;
-}
-
-/** Open another exercise card. */
-export async function selectEntry(entryId) {
-  current.state.entryId = entryId;
-  current.state.setStartedAt = null;
-  await saveState();
-}
-
-/**
- * Do this exercise as a superset with the card above it, or stop doing so.
- * Cards with the same letter (A, B …) are done one after the other without a
- * rest; the rest comes after the last card of the round.
- */
-export async function toggleSupersetWithPrevious(entryId) {
-  const { workout } = current;
-  const index = workout.exercises.findIndex((e) => e.id === entryId);
-  if (index <= 0) return;
-  const entry = workout.exercises[index];
+/** The "⋯" menu of an exercise card. */
+function entryMenu(entry, exercise, index) {
+  const { workout } = active;
   const above = workout.exercises[index - 1];
-  if (entry.supersetGroup && entry.supersetGroup === above.supersetGroup) {
-    delete entry.supersetGroup;
-  } else {
-    const used = new Set(workout.exercises.map((e) => e.supersetGroup).filter(Boolean));
-    let letter = above.supersetGroup;
-    if (!letter) {
-      letter = 'ABCDEFGHIJ'.split('').find((l) => !used.has(l)) || 'Z';
-      above.supersetGroup = letter;
-    }
-    entry.supersetGroup = letter;
-  }
-  // a group of one is no superset
-  for (const e of workout.exercises) {
-    if (e.supersetGroup && workout.exercises.filter((x) => x.supersetGroup === e.supersetGroup).length < 2) delete e.supersetGroup;
-  }
-  await persist();
-}
-
-/** The cards of the superset this card belongs to, in order (just the card itself if none). */
-export function supersetOf(workout, entry) {
-  if (!entry.supersetGroup) return [entry];
-  return workout.exercises.filter((e) => e.supersetGroup === entry.supersetGroup);
-}
-
-/** Seconds to change to the next exercise of a superset. */
-export const SUPERSET_CHANGE_SEC = 15;
-
-/** "Start set" was tapped: remember when. That also ends the rest. */
-export async function startSet() {
-  current.state.setStartedAt = nowIso();
-  await saveState();
-}
-
-export async function cancelSet() {
-  current.state.setStartedAt = null;
-  await saveState();
+  const inSupersetWithAbove = above && entry.supersetGroup && entry.supersetGroup === above.supersetGroup;
+  openSheet((close) => [
+    h('h3', {}, exercise ? exercise.name : 'Übung'),
+    h('div', { class: 'stack' },
+      exercise ? h('button', { class: 'btn block secondary', onclick: () => { close(); editSetup(exercise); } },
+        exercise.setup ? 'Geräte-Einstellung ändern' : 'Geräte-Einstellung notieren') : null,
+      above ? h('button', {
+        class: 'btn block secondary',
+        onclick: async () => { close(); await W.toggleSupersetWithPrevious(entry.id); await paint(); },
+      }, inSupersetWithAbove ? 'Supersatz mit der Übung darüber auflösen' : 'Als Supersatz mit der Übung darüber') : null,
+      exercise ? h('button', { class: 'btn block secondary', onclick: () => { close(); openExerciseInfo(entry, exercise); } }, 'Bestwerte und Rechner') : null,
+      exercise ? h('button', {
+        class: 'btn block secondary',
+        onclick: () => { close(); openExerciseEditor(exercise, { onDone: paint }); },
+      }, 'Übung und Muskeln bearbeiten') : null,
+      h('button', {
+        class: 'btn block danger',
+        onclick: async () => {
+          close();
+          const at = active.workout.exercises.indexOf(entry);
+          await W.changeActive((w) => { w.exercises = w.exercises.filter((e) => e.id !== entry.id); });
+          await paint();
+          undoToast(`${exercise ? exercise.name : 'Übung'} entfernt`, async () => {
+            await W.changeActive((w) => { w.exercises.splice(Math.min(at, w.exercises.length), 0, entry); });
+            await paint();
+          });
+        },
+      }, 'Aus dem Training entfernen'),
+      h('button', { class: 'btn block ghost', onclick: close }, 'Abbrechen')),
+  ]);
 }
 
 /**
- * Log a finished set. values = { weightKg, reps, repsLeft, partials, type }.
- * The rest timer starts by itself: it simply measures from this set's completedAt.
- * In a superset the next card of the round opens, with a short change time
- * instead of the rest.
+ * The best values of an exercise (from the records that stay on the phone) and
+ * a calculator: "with 8 reps you should manage about 72,5 kg".
  */
-export async function logSet(entryId, values) {
-  const { workout, state } = current;
-  const entry = workout.exercises.find((e) => e.id === entryId);
-  const plan = state.plan[entryId];
-  const group = supersetOf(workout, entry);
-  const position = group.indexOf(entry);
-  const lastOfRound = position === group.length - 1 || values.type !== 'work';
-  const set = {
-    id: uuid(),
-    order: entry.sets.length,
-    type: values.type,
-    weightKg: values.weightKg,
-    reps: values.reps,
-    rpe: null,                         // part of the file format; the app does not ask for it
-    startedAt: state.entryId === entryId ? state.setStartedAt : null,
-    completedAt: nowIso(),
-    targetRestSec: lastOfRound ? ((plan && plan.restSec) || settings().defaultRestSec) : SUPERSET_CHANGE_SEC,
-  };
-  if (values.repsLeft !== null && values.repsLeft !== undefined) set.repsLeft = values.repsLeft;
-  if (values.partials > 0) set.partials = values.partials;
-  entry.sets.push(set);
-  if (set.type === 'warmup' && state.warmups && state.warmups[entryId]) state.warmups[entryId].shift();
-  // Warm-ups and the parts of a drop / rest-pause set are not part of a superset round.
-  state.entryId = set.type !== 'work' || group.length === 1 ? entryId : group[(position + 1) % group.length].id;
-  state.setStartedAt = null;
-  await persist();
-  return set;
-}
-
-/**
- * Plan warm-up sets for a card; the next sets are then pre-filled with them,
- * and after them the working weight they were planned for (work).
- */
-export async function setWarmups(entryId, list, work = null) {
-  if (!current.state.warmups) current.state.warmups = {};
-  if (!current.state.warmupWork) current.state.warmupWork = {};
-  current.state.warmups[entryId] = list;
-  if (work) current.state.warmupWork[entryId] = work;
-  await saveState();
-}
-
-/** Warm-up sets still planned for a card ([] if none). */
-export function plannedWarmups(entryId) {
-  const all = current && current.state.warmups;
-  return (all && all[entryId]) || [];
-}
-
-/** Make the running rest longer or shorter. The exercise remembers the new target. */
-export async function adjustRest(deltaSec) {
-  const { workout, state } = current;
-  const last = lastCompletedSet(workout);
-  if (!last) return;
-  const target = Math.min(900, Math.max(15, (last.set.targetRestSec || settings().defaultRestSec) + deltaSec));
-  last.set.targetRestSec = target;
-  if (!state.plan[last.entry.id]) state.plan[last.entry.id] = { targetSets: null, restSec: target, repsMin: null, repsMax: null };
-  // The change time inside a superset is not the exercise's rest.
-  const group = supersetOf(workout, last.entry);
-  if (group.indexOf(last.entry) === group.length - 1) state.plan[last.entry.id].restSec = target;
-  // If the end moved into the future again, the signal may fire again.
-  if (Date.parse(last.set.completedAt) + target * 1000 > Date.now()) state.signalledSetId = null;
-  await persist();
-}
-
-export async function setRestExpanded(expanded) {
-  current.state.restExpanded = expanded;
-  await saveState();
-}
-
-/**
- * Change the running workout in any other way (edit a set, notes, name …):
- *   await changeActive((workout) => { workout.notes = 'felt good'; });
- */
-export async function changeActive(change) {
-  const { workout, state } = current;
-  change(workout, state);
-  if (state.entryId && !workout.exercises.some((e) => e.id === state.entryId)) {
-    state.entryId = workout.exercises.length ? workout.exercises[workout.exercises.length - 1].id : null;
-    state.setStartedAt = null;
-  }
-  await persist();
-}
-
-/** Finish the running workout. Exercises without sets are dropped. Returns the finished record. */
-export async function finishWorkout() {
-  const { workout } = current;
-  workout.exercises = workout.exercises.filter((entry) => entry.sets.length > 0);
-  workout.finishedAt = nowIso();
-  await persist();
-  await db.setMeta('active', null);
-  current = null;
-  await syncWakeLock();
-  return workout;
-}
-
-/** Throw the running workout away (it was never exported, so nothing else knows it). */
-export async function discardWorkout() {
-  await db.remove('workouts', current.workout.id);
-  await db.setMeta('active', null);
-  current = null;
-  await syncWakeLock();
-}
-
-/* ---------- Finished workouts that are still on the phone ---------- */
-
-/** All finished, not deleted workouts on the phone, newest first. */
-export async function listFinishedWorkouts() {
-  const all = await db.getAll('workouts');
-  return all.filter((w) => w.finishedAt && !w.deletedAt).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
-}
-
-/** Save changes to a finished workout. The new updatedAt puts it into the next export. */
-export async function saveWorkout(workout) {
-  renumber(workout);
-  workout.updatedAt = nowIso();
-  await db.put('workouts', workout);
-}
-
-/**
- * Delete a finished workout. Normally it was never exported and can simply go.
- * Rare case: it was finished before the last export (so the Windows app may
- * have it) and changed afterwards. Then it is only marked as deleted, so the
- * next export tells the Windows app; after that export it disappears.
- */
-export async function deleteWorkout(workout) {
-  const lastExportAt = await db.getMeta('lastExportAt', null);
-  if (lastExportAt && workout.finishedAt <= lastExportAt) {
-    workout.deletedAt = nowIso();
-    await saveWorkout(workout);
-  } else {
-    await db.remove('workouts', workout.id);
-  }
-}
-
-/* ---------- Progression, warm-ups and pre-filling the next set ---------- */
-
-/**
- * Double progression: when every working set last time reached the top of the
- * rep target (12 of 8–12, or 10 of a fixed 10), the weight goes up one step
- * and the reps start again at the bottom of the range.
- * Returns { weightKg, reps, text } or null when it is not time yet.
- */
-export function progression(lastSession, plan, exercise) {
-  if (!lastSession || !plan || !plan.repsMax || !exercise) return null;
-  const work = lastSession.sets.filter((set) => set.type === 'work');
-  if (work.length === 0 || !work.every((set) => effectiveReps(set) >= plan.repsMax)) return null;
-  const top = Math.max(...work.map((set) => set.weightKg));
+function openExerciseInfo(entry, exercise) {
+  const record = history.get(exercise.id);
+  const unit = repUnit(exercise);
   const step = weightStep(exercise);
-  if (exercise.loadType === 'assisted') {
-    if (top <= 0) return null;
-    return { weightKg: roundKg(Math.max(0, top - step)), reps: plan.repsMin, text: `Letztes Mal alle Sätze ≥ ${plan.repsMax} → ${step} kg weniger Unterstützung` };
-  }
-  return { weightKg: roundKg(top + step), reps: plan.repsMin, text: `Letztes Mal alle Sätze ≥ ${plan.repsMax} → +${String(step).replace('.', ',')} kg` };
-}
-
-/**
- * Warm-up sets before the first working set, for multi-joint exercises from
- * about 40 kg: 40 % × 8, 60 % × 5, 80 % × 3 of the working weight (with a
- * barbell first the empty bar × 10), rounded to the exercise's step.
- */
-export function warmupPlan(workWeightKg, exercise) {
-  if (!exercise || exercise.loadType !== 'external' || !(workWeightKg >= 20)) return [];
-  const step = weightStep(exercise);
-  const round = (kg) => Math.round(kg / step) * step;
-  const barKg = settings().barKg;
-  const barbell = exercise.equipment === 'barbell' && (exercise.load || 'total') === 'total';
-  const steps = exercise.compound ? [[0.4, 8], [0.6, 5], [0.8, 3]] : [[0.5, 10], [0.75, 5]];
-  const plan = barbell && workWeightKg > barKg ? [{ weightKg: barKg, reps: 10 }] : [];
-  for (const [share, reps] of steps) {
-    let kg = round(workWeightKg * share);
-    if (barbell) kg = Math.max(kg, barKg);
-    if (kg <= 0 || kg >= workWeightKg || plan.some((set) => set.weightKg >= kg)) continue;
-    plan.push({ weightKg: roundKg(kg), reps });
-  }
-  return plan;
-}
-
-/**
- * What goes into the fields for the next set:
- *  1. a planned warm-up set                  → that one
- *  2. after a working set today              → the same again
- *     after the planned warm-ups             → the weight they were planned for
- *  3. first working set and time to progress → the heavier weight
- *  4. otherwise                              → the matching set from last time
- *  5. no history at all                      → empty fields
- * With a rep target from the template, working sets start at it (for a range:
- * the lower end). Returns { weightKg, reps, repsLeft, type }.
- */
-export function prefill(entry, lastSession, plan, exercise = null) {
-  const warmup = plannedWarmups(entry.id)[0];
-  if (warmup) return { weightKg: warmup.weightKg, reps: warmup.reps, repsLeft: null, type: 'warmup' };
-  const previous = entry.sets[entry.sets.length - 1];
-  const doneWork = entry.sets.filter((set) => set.type === 'work').length;
-  const lastWork = lastSession ? lastSession.sets.filter((set) => set.type === 'work') : [];
-  const step = progression(lastSession, plan, exercise);
-  const planned = current && current.state.warmupWork ? current.state.warmupWork[entry.id] : null;
-  let guess = { weightKg: null, reps: null, repsLeft: null, type: 'work' };
-  if (previous && previous.type !== 'warmup') guess = { weightKg: previous.weightKg, reps: previous.reps, repsLeft: null, type: 'work' };
-  else if (doneWork === 0 && planned) guess = { weightKg: planned.weightKg, reps: planned.reps, repsLeft: null, type: 'work' };
-  else if (doneWork === 0 && step) guess = { weightKg: step.weightKg, reps: step.reps, repsLeft: null, type: 'work' };
-  else if (lastWork[doneWork]) guess = { weightKg: lastWork[doneWork].weightKg, reps: lastWork[doneWork].reps, repsLeft: null, type: 'work' };
-  else if (lastWork.length) guess = { weightKg: lastWork[lastWork.length - 1].weightKg, reps: lastWork[lastWork.length - 1].reps, repsLeft: null, type: 'work' };
-  else if (previous) guess = { weightKg: previous.weightKg, reps: previous.reps, repsLeft: null, type: 'work' };
-  if (plan && plan.repsMin && guess.type === 'work') guess.reps = plan.repsMin;
-  return guess;
-}
-
-/* ---------- Timing, always calculated from timestamps ---------- */
-
-/** The most recently logged set of a workout: { entry, set } or null. */
-export function lastCompletedSet(workout) {
-  let best = null;
-  for (const entry of workout.exercises) {
-    for (const set of entry.sets) {
-      if (set.completedAt && (!best || set.completedAt > best.set.completedAt)) best = { entry, set };
-    }
-  }
-  return best;
-}
-
-/**
- * For every set: how long it took and how long the pause before it was.
- * Returns a Map: set id → { durationMs, restBeforeMs } (null where unknown).
- *  - durationMs needs "Start set" to have been tapped
- *  - restBeforeMs runs from the previous set's log time to this set's start
- *    (or to its log time when "Start set" was skipped)
- */
-export function setTimings(workout) {
-  const sets = [];
-  for (const entry of workout.exercises) {
-    for (const set of entry.sets) if (set.completedAt) sets.push(set);
-  }
-  sets.sort((a, b) => (a.completedAt < b.completedAt ? -1 : 1));
-  const timings = new Map();
-  let previous = null;
-  for (const set of sets) {
-    const end = Date.parse(set.completedAt);
-    const start = set.startedAt ? Date.parse(set.startedAt) : null;
-    timings.set(set.id, {
-      durationMs: start !== null ? end - start : null,
-      restBeforeMs: previous ? (start !== null ? start : end) - Date.parse(previous.completedAt) : null,
-    });
-    previous = set;
-  }
-  return timings;
-}
-
-/** For one exercise card: how long it took, and the pause before it. Null where unknown. */
-export function entryTiming(entry, timings) {
-  const timed = entry.sets.filter((set) => set.completedAt);
-  if (timed.length === 0) return { durationMs: null, pauseBeforeMs: null };
-  const first = timed[0];
-  const last = timed[timed.length - 1];
-  const firstTiming = timings.get(first.id);
-  return {
-    durationMs: Date.parse(last.completedAt) - Date.parse(first.startedAt || first.completedAt),
-    pauseBeforeMs: firstTiming ? firstTiming.restBeforeMs : null,
+  const e1rm = record && record.bestE1rm > 0 ? record.bestE1rm : 0;
+  // best weight for at least r reps, from "weight → most reps"
+  const bestFor = (r) => {
+    let best = null;
+    if (record) for (const [kg, reps] of record.repsAt) if (reps >= r && (best === null || kg > best)) best = kg;
+    return best;
   };
+  const cells = unit === 'reps' && exercise.loadType === 'external'
+    ? [1, 3, 5, 8, 10, 12].map((r) => [r, bestFor(r)]).filter(([, kg]) => kg !== null) : [];
+  const points = trends.get(exercise.id) || [];
+  openSheet((close) => {
+    const out = h('div', { class: 'calc-out' }, '–');
+    const calc = (text) => {
+      const reps = Math.round(parseNumber(text));
+      if (!e1rm || !(reps >= 1 && reps <= 30)) { out.textContent = '–'; return; }
+      const kg = Math.round(e1rm / (1 + reps / 30) / step) * step;
+      out.textContent = `${reps} Wdh. → etwa ${formatWeight(kg)}`;
+    };
+    const repsField = stepperField('Wiederholungen', '8', calc);
+    calc('8');
+    return [
+      h('h3', {}, exercise.name),
+      !record ? h('p', { class: 'muted' }, 'Noch keine Sätze bei dieser Übung.') : null,
+      record && e1rm ? h('p', {}, 'Geschätztes Maximum (1 Wdh.): ', h('b', {}, formatWeight(Math.round(e1rm * 2) / 2))) : null,
+      record && record.maxWeightKg > 0 ? h('p', {}, 'Schwerstes Gewicht: ', h('b', {}, formatWeight(record.maxWeightKg))) : null,
+      record && record.bestSet ? h('p', {}, 'Bester Satz: ', h('b', {}, formatSet(record.bestSet, exercise))) : null,
+      cells.length ? [h('h2', {}, 'Bestwerte'), h('div', { class: 'info-grid' }, cells.map(([r, kg]) => h('div', { class: 'info-cell' }, h('b', {}, formatWeight(kg)), h('span', {}, `${r === 1 ? '1 Wdh.' : `${r} Wdh.`}`))))] : null,
+      points.length >= 3 ? [h('h2', {}, 'Verlauf'), h('div', { class: 'trend-line' }, sparkline(points.map((pt) => pt.s), { width: 220, height: 44 }), h('span', {}, `${points.length} Trainings`))] : null,
+      e1rm ? [h('h2', {}, 'Rechner'), h('p', { class: 'small muted' }, 'Wie viel schaffst du bei so vielen Wiederholungen? Geschätzt aus deinem besten Satz.'), repsField, out] : null,
+      h('button', { class: 'btn block secondary', onclick: close }, 'Schließen'),
+    ];
+  });
 }
 
-/**
- * The rest that is running right now, or null (no set logged yet, or a set is
- * in progress). remainingMs goes below zero once the target time is over.
- */
-export function restInfo(now = Date.now()) {
-  if (!current || current.state.setStartedAt) return null;
-  const last = lastCompletedSet(current.workout);
-  if (!last) return null;
-  const targetMs = (last.set.targetRestSec || settings().defaultRestSec) * 1000;
-  const elapsedMs = now - Date.parse(last.set.completedAt);
-  return { entry: last.entry, set: last.set, targetMs, elapsedMs, remainingMs: targetMs - elapsedMs };
+/** A small − / + number field for the calculator. */
+function stepperField(label, value, onChange) {
+  const input = h('input', { class: 'stepper-input', type: 'text', inputmode: 'numeric', value, 'aria-label': label });
+  const bump = (d) => { input.value = String(Math.max(1, Math.min(30, (Math.round(parseNumber(input.value)) || 0) + d))); onChange(input.value); };
+  input.addEventListener('input', () => onChange(input.value));
+  return h('div', { class: 'row', style: 'align-items:center' },
+    h('button', { class: 'btn secondary step fixed', style: 'width:64px', type: 'button', 'aria-label': `${label}: weniger`, onclick: () => bump(-1) }, '−'),
+    input,
+    h('button', { class: 'btn secondary step fixed', style: 'width:64px', type: 'button', 'aria-label': `${label}: mehr`, onclick: () => bump(1) }, '+'));
 }
 
-/**
- * Called by the clock four times per second, on every screen: vibrates and
- * flashes at the moment the rest time runs out.
- */
-export function watchRest(now) {
-  const info = restInfo(now);
-  if (!info || info.remainingMs > 0 || current.state.signalledSetId === info.set.id) return;
-  current.state.signalledSetId = info.set.id;    // never twice for the same rest
-  saveState();
-  // Only signal if the time ran out while the app was open. Coming back to the
-  // app minutes later should not buzz; the panel then just shows "+2:10".
-  const ranOutJustNow = info.remainingMs > -3000;
-  if (ranOutJustNow && !document.hidden) {
-    if (settings().vibrateOn) vibrate();
-    flashScreen();
-  }
-}
-
-/** The headline numbers of a workout. workSets counts hard sets (a drop set part is ½). */
-export function summarize(workout, bodyWeightKg) {
-  let workSets = 0;
-  let volumeKg = 0;
-  let exerciseCount = 0;
-  for (const entry of workout.exercises) {
-    if (entry.sets.length > 0) exerciseCount++;
-    const exercise = getExercise(entry.exerciseId);
-    for (const set of entry.sets) {
-      workSets += hardSetValue(set, exercise);
-      volumeKg += setVolumeKg(set, exercise, bodyWeightKg);
+async function finish() {
+  const setCount = active.workout.exercises.reduce((sum, entry) => sum + entry.sets.length, 0);
+  if (setCount === 0) {
+    if (await confirmSheet('Noch kein Satz gespeichert. Training verwerfen?', 'Verwerfen', { danger: true, cancelLabel: 'Weitermachen' })) {
+      await W.discardWorkout();
+      go('#/home');
     }
+    return;
   }
-  const end = workout.finishedAt ? Date.parse(workout.finishedAt) : Date.now();
-  return { durationMs: end - Date.parse(workout.startedAt), exerciseCount, workSets, volumeKg };
+  if (!await confirmSheet('Training beenden?', 'Beenden', { cancelLabel: 'Weitermachen' })) return;
+  const finished = await W.finishWorkout();
+  go(`#/finish/${finished.id}`);
+}
+
+async function discard() {
+  if (!await confirmSheet('Training verwerfen? Alles, was du darin gespeichert hast, geht verloren.', 'Verwerfen', { danger: true, cancelLabel: 'Weitermachen' })) return;
+  await W.discardWorkout();
+  go('#/home');
 }

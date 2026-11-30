@@ -1,7 +1,10 @@
 // app.js — the starting point. It loads everything once, then shows the
 // screen that matches the address after the "#":
 //
-//   #/home              Home
+//   #/today             Heute: the daily plan, prayers, study (the start screen)
+//   #/home              Training: start a workout, templates, recovery, backup
+//   #/focus             the study stopwatch       #/data      charts of the daily plan
+//   #/profile           body, achievements, plan, and links to the rest
 //   #/workout           the running workout
 //   #/finish/<id>       summary after finishing
 //   #/history           all workouts        #/history/<id>     one workout (not exported yet)
@@ -22,6 +25,10 @@ import { loadLibrary } from './library.js';
 import { startClock, onTick } from './clock.js';
 import { getActive, watchRest, syncWakeLock } from './workout.js';
 import { setupServiceWorker, applyUpdateIfIdle } from './update.js';
+import { loadLife, totalXp, levelInfo, rankOf } from './life/core.js';
+import { watchLife } from './life/events.js';
+import { syncAmbient, staticFx, boot } from './life/fx.js';
+import { maybeTour } from './life/tour.js';
 
 import * as home from './screens/home.js';
 import * as workoutScreen from './screens/workout.js';
@@ -34,6 +41,14 @@ import * as backup from './screens/backup.js';
 import * as settingsScreen from './screens/settings.js';
 import * as bodyWeights from './screens/bodyWeights.js';
 import * as measurements from './screens/measurements.js';
+import * as today from './screens/today.js';
+import * as focus from './screens/focus.js';
+import * as dataScreen from './screens/data.js';
+import * as profile from './screens/profile.js';
+import * as planScreen from './screens/plan.js';
+
+/** The five screens of the tab bar: moving between them shows the TV noise (cyberpunk). */
+const MAIN = new Set(['today', 'home', 'focus', 'data', 'profile']);
 
 /** Which screen belongs to an address? */
 function screenFor(name, id) {
@@ -46,7 +61,12 @@ function screenFor(name, id) {
     case 'settings': return settingsScreen;
     case 'bodyweights': return bodyWeights;
     case 'measurements': return measurements;
-    default: return home;
+    case 'home': return home;
+    case 'focus': return focus;
+    case 'data': return dataScreen;
+    case 'profile': return profile;
+    case 'plan': return planScreen;
+    default: return today;
   }
 }
 
@@ -54,8 +74,8 @@ function screenFor(name, id) {
 function parentOf(name, id) {
   if (name === 'history' && id) return '#/history';
   if (name === 'templates' && id) return '#/templates';
-  if (name === 'backup' || name === 'measurements') return '#/home';
-  if (name === 'bodyweights') return '#/settings';
+  if (name === 'history' || name === 'templates') return '#/home';
+  if (name === 'backup' || name === 'measurements' || name === 'settings' || name === 'bodyweights' || name === 'plan') return '#/profile';
   return '';
 }
 
@@ -65,12 +85,14 @@ function depthOf(name, id) {
 }
 
 let leaveScreen = null;     // clean-up function of the screen that is showing
+let lastName = '';          // the screen that was showing (for the noise between main screens)
 let renderCount = 0;        // lets a slow screen notice that a newer one has started
 let lastDepth = 0;
 let currentParent = '';
 
 async function showScreen() {
-  const [name = 'home', id = null] = location.hash.replace(/^#\/?/, '').split('/');
+  const [rawName = '', id = null] = location.hash.replace(/^#\/?/, '').split('/');
+  const name = rawName || 'today';
   const screen = screenFor(name, id);
   const myTurn = ++renderCount;
 
@@ -95,16 +117,21 @@ async function showScreen() {
   lastDepth = depth;
   currentParent = parentOf(name, id);
 
-  document.getElementById('screen').replaceChildren(container);
-  window.scrollTo(0, 0);
+  const swap = () => { if (myTurn !== renderCount) return; document.getElementById('screen').replaceChildren(container); window.scrollTo(0, 0); };
+  if (MAIN.has(name) && MAIN.has(lastName) && name !== lastName) staticFx(swap); else swap();
+  lastName = name;
+
+  // during a workout the background stands still (saves battery while the screen stays on)
+  document.body.classList.toggle('in-workout', screen === workoutScreen);
 
   // The tab bar is hidden during a workout: the rest timer lives down there.
   const tabbar = document.getElementById('tabbar');
   tabbar.hidden = screen === workoutScreen || screen === finish;
-  tabbar.querySelectorAll('a').forEach((link) => link.classList.toggle('on', link.dataset.tab === (name || 'home')));
+  const tabOf = { history: 'home', templates: 'home', backup: 'profile', settings: 'profile', bodyweights: 'profile', measurements: 'profile', plan: 'profile' };
+  tabbar.querySelectorAll('a').forEach((link) => link.classList.toggle('on', link.dataset.tab === (tabOf[name] || name)));
 
   await syncWakeLock();
-  if (screen === home) applyUpdateIfIdle();          // a calm moment for a waiting update
+  if (screen === home || screen === today) applyUpdateIfIdle();          // a calm moment for a waiting update
 }
 
 async function start() {
@@ -114,6 +141,7 @@ async function start() {
     askForPersistentStorage();
     await loadSettings();
     await loadLibrary();
+    await loadLife();
   } catch (error) {
     fill(document.getElementById('screen'), h('div', { class: 'card notice' }, `Die App konnte nicht starten: ${error.message}`));
     return;
@@ -121,6 +149,10 @@ async function start() {
 
   setupSwipeBack();
   setupTypingMode();
+  watchLife();                                        // level-up and achievements, wherever they happen
+  syncAmbient();                                      // rain, fog, old TV (cyberpunk only)
+  boot(rankOf(levelInfo(totalXp()).lvl))              // the boot text, once a day (cyberpunk only)
+    .then(() => (location.hash === '#/workout' ? false : maybeTour()));   // then, the very first time: the tour
   startClock();
   onTick(watchRest);                                  // the rest-over signal works on every screen
   window.addEventListener('hashchange', showScreen);

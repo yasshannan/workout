@@ -10,7 +10,7 @@
 // │  If you ADD a file, also add it to the ASSETS list.                       │
 // └──────────────────────────────────────────────────────────────────────────┘
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.3.0';
 
 const CACHE_NAME = `workout-${APP_VERSION}`;
 
@@ -22,6 +22,7 @@ const ASSETS = [
   './manifest.webmanifest',
   './css/theme.css',
   './css/app.css',
+  './css/cyber.css',
   './js/app.js',
   './js/archive.js',
   './js/backup.js',
@@ -59,6 +60,20 @@ const ASSETS = [
   './js/workout.js',
   './js/measurements.js',
   './js/screens/measurements.js',
+  './js/screens/today.js',
+  './js/screens/focus.js',
+  './js/screens/data.js',
+  './js/screens/profile.js',
+  './js/screens/plan.js',
+  './js/life/plan.js',
+  './js/life/prayer.js',
+  './js/life/core.js',
+  './js/life/fx.js',
+  './js/life/events.js',
+  './js/life/scene.js',
+  './js/life/body.js',
+  './js/life/calendar.js',
+  './js/life/tour.js',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',

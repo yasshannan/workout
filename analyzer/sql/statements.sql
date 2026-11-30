@@ -68,6 +68,27 @@ FROM (SELECT :id AS id, :measured_at AS measured_at, :waist_cm AS waist_cm, :che
              :thigh_cm AS thigh_cm, :calf_cm AS calf_cm, :body_fat_pct AS body_fat_pct,
              :updated_at AS updated_at, :deleted_at AS deleted_at, :raw_json AS raw_json) v;
 
+-- The days of the "Heute" part. The merge rule is the same as for every record,
+-- with the day as the key.
+-- name: upsert_life_day
+INSERT OR REPLACE INTO life_days (day, blocks, sets, updated_at, raw_json)
+VALUES (:day, :blocks, :sets, :updated_at, :raw_json);
+
+-- name: clear_life_day
+DELETE FROM life_done WHERE day = :day;
+DELETE FROM life_study WHERE day = :day;
+
+-- name: insert_life_done
+INSERT OR REPLACE INTO life_done (day, task_id) VALUES (:day, :task_id);
+
+-- name: insert_life_study
+INSERT OR REPLACE INTO life_study (day, sort_order, at, minutes, subject, ok)
+VALUES (:day, :sort_order, :at, :minutes, :subject, :ok);
+
+-- name: upsert_life_task
+INSERT OR REPLACE INTO life_tasks (id, sort_order, text, kind, section, attr, prayer, days, since, study, gym)
+VALUES (:id, :sort_order, :text, :kind, :section, :attr, :prayer, :days, :since, :study, :gym);
+
 -- name: log_import
 INSERT INTO import_log (imported_at, file_name, exported_at, export_type, added, updated, unchanged)
 VALUES (:imported_at, :file_name, :exported_at, :export_type, :added, :updated, :unchanged);

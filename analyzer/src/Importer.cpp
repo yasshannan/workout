@@ -283,6 +283,75 @@ ImportResult Importer::importFile(const QString &path)
         }
     }
 
+    // The "Heute" part of the phone (optional: files from before app 1.2 have none).
+    // The plan's tasks first, so the days can be named.
+    const QJsonArray lifeTasks = data.value("lifeTasks").toArray();
+    int taskOrder = 0;
+    for (const QJsonValue &item : lifeTasks) {
+        const QJsonObject o = item.toObject();
+        QString weekdays;
+        const QJsonArray dayList = o.value("days").toArray();
+        if (!dayList.isEmpty()) {
+            weekdays = QStringLiteral(",");
+            for (const QJsonValue &d : dayList)
+                weekdays += QString::number(d.toInt()) + QLatin1Char(',');
+        }
+        ok = m_db.runBlock("upsert_life_task", {
+            {"id", o.value("id").toString()},
+            {"sort_order", taskOrder++},
+            {"text", o.value("text").toString()},
+            {"kind", o.value("kind").toString()},
+            {"section", orNull(o.value("section"))},
+            {"attr", orNull(o.value("attr"))},
+            {"prayer", orNull(o.value("prayer"))},
+            {"days", weekdays.isEmpty() ? QVariant() : QVariant(weekdays)},
+            {"since", orNull(o.value("since"))},
+            {"study", o.value("study").toBool() ? 1 : 0},
+            {"gym", o.value("gym").toBool() ? 1 : 0}
+        }) && ok;
+    }
+    if (!lifeTasks.isEmpty())
+        ok = m_db.runBlock("save_meta", { {"key", QStringLiteral("lifeTasks")}, {"value", QString::fromUtf8(QJsonDocument(lifeTasks).toJson(QJsonDocument::Compact))} }) && ok;
+
+    // The days: same merge rule as every record, with the day as the key.
+    const QJsonArray lifeDays = data.value("days").toArray();
+    for (const QJsonValue &item : lifeDays) {
+        const QJsonObject o = item.toObject();
+        const QString day = o.value("date").toString();
+        if (day.isEmpty())
+            continue;
+        const QVariant stored = m_db.value(QStringLiteral("SELECT updated_at FROM life_days WHERE day = :day"), { {"day", day} });
+        if (stored.isValid() && o.value("updatedAt").toString() <= stored.toString()) {
+            ++result.unchanged;
+            continue;
+        }
+        if (stored.isValid()) ++result.updated; else ++result.added;
+        ok = m_db.runBlock("upsert_life_day", {
+            {"day", day},
+            {"blocks", o.value("blocks").toInt()},
+            {"sets", o.value("sets").toInt()},
+            {"updated_at", o.value("updatedAt").toString()},
+            {"raw_json", toText(o)}
+        }) && ok;
+        ok = m_db.runBlock("clear_life_day", { {"day", day} }) && ok;
+        for (const QJsonValue &task : o.value("done").toArray())
+            ok = m_db.runBlock("insert_life_done", { {"day", day}, {"task_id", task.toString()} }) && ok;
+        int order = 0;
+        for (const QJsonValue &sv : o.value("study").toArray()) {
+            const QJsonObject st = sv.toObject();
+            ok = m_db.runBlock("insert_life_study", {
+                {"day", day},
+                {"sort_order", order++},
+                {"at", orNull(st.value("at"))},
+                {"minutes", st.value("min").toInt()},
+                {"subject", st.value("sub").toString().trimmed()},
+                {"ok", st.value("ok").toBool(true) ? 1 : 0}
+            }) && ok;
+        }
+    }
+    if (data.value("life").isObject())
+        ok = m_db.runBlock("save_meta", { {"key", QStringLiteral("life")}, {"value", toText(data.value("life").toObject())} }) && ok;
+
     const QString exportedAt = data.value("exportedAt").toString();
     ok = m_db.runBlock("save_meta", {
         {"key", QStringLiteral("settings")},
@@ -353,6 +422,15 @@ QString Importer::writeBackup(const QString &path)
     root["workouts"] = toArray(workoutRows);
     root["bodyWeights"] = toArray(weightRows);
     root["measurements"] = toArray(measurementRows);
+
+    // The "Heute" part: the days as they came, the plan values and the task list.
+    root["days"] = toArray(m_db.select("SELECT raw_json FROM life_days ORDER BY day"));
+    const QJsonObject life = fromText(m_db.value("SELECT value FROM meta WHERE key = 'life'").toString());
+    if (!life.isEmpty())
+        root["life"] = life;
+    const QJsonArray tasks = QJsonDocument::fromJson(m_db.value("SELECT value FROM meta WHERE key = 'lifeTasks'").toString().toUtf8()).array();
+    if (!tasks.isEmpty())
+        root["lifeTasks"] = tasks;
 
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly))

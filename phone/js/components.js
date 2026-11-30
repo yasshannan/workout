@@ -170,6 +170,7 @@ export function draftFromSet(set) {
     reps: set && set.reps ? String(set.reps) : '',
     repsLeft: text(set && set.repsLeft),
     partials: text(set && set.partials > 0 ? set.partials : ''),
+    distance: set && set.distanceKm > 0 ? formatNumber(set.distanceKm, 2) : '',
     type: (set && set.type) || 'work',
   };
 }
@@ -212,6 +213,11 @@ export function setFields(draft, exercise, { repTarget = '' } = {}) {
     });
   weightField.hidden = cardio;
   partialsToggle.hidden = unit !== 'reps';
+  // cardio: the distance is optional (treadmill, bike, rowing)
+  const distanceField = cardio ? stepper({
+    label: 'Distanz (km, freiwillig)', value: draft.distance || '', step: 0.1, decimal: true,
+    onChange: (text) => { draft.distance = text; },
+  }) : null;
 
   return h('div', {},
     weightField,
@@ -224,6 +230,7 @@ export function setFields(draft, exercise, { repTarget = '' } = {}) {
           note: repTarget ? `Ziel ${repTarget}` : '',
           onChange: (text) => { draft.reps = text; },
         }),
+    distanceField,
     h('div', { class: 'type-row' },
       chipGroup({ options: SET_TYPES, selected: type, required: true, small: true, fill: true, onChange: () => { draft.type = [...type][0]; } }),
       partialsToggle),
@@ -247,7 +254,9 @@ export function readDraft(draft, exercise, problem) {
     if (left >= 0 && left !== reps) repsLeft = left;
   }
   const partials = Math.max(0, Math.round(parseNumber(draft.partials)) || 0);
-  return { weightKg: roundKg(weight), reps, repsLeft, partials, type: draft.type || 'work' };
+  const distance = parseNumber(draft.distance || '');
+  const distanceKm = distance > 0 ? Math.round(distance * 100) / 100 : 0;
+  return { weightKg: roundKg(weight), reps, repsLeft, partials, type: draft.type || 'work', ...(distanceKm ? { distanceKm } : {}) };
 }
 
 /**

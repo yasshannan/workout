@@ -11,6 +11,8 @@ import { syncWakeLock } from '../workout.js';
 import { getAppVersion, checkForUpdate, applyUpdateIfIdle } from '../update.js';
 import { openExercisePicker } from '../dialogs/exercisePicker.js';
 import { icon } from '../icons.js';
+import { syncAmbient } from '../life/fx.js';
+import { showTour } from '../life/tour.js';
 
 export async function render(root) {
   const s = settings();
@@ -19,30 +21,50 @@ export async function render(root) {
   const backup = await lastUpdateBackup();
 
   const theme = chipGroup({
-    options: [{ id: 'auto', label: 'Auto' }, { id: 'light', label: 'Hell' }, { id: 'dark', label: 'Dunkel' }],
-    selected: new Set([s.theme]), required: true,
-    onChange: (selected) => updateSettings({ theme: [...selected][0] }),
+    options: [{ id: 'cyber', label: 'Cyberpunk' }, { id: 'dark', label: 'Dunkel' }, { id: 'light', label: 'Hell' }, { id: 'auto', label: 'Auto' }],
+    selected: new Set([s.theme]), required: true, fill: true,
+    onChange: async (selected) => { await updateSettings({ theme: [...selected][0] }); syncAmbient(); },
+  });
+  theme.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px';   // four choices: two rows, nothing cut off
+  const palette = chipGroup({
+    options: [{ id: 'smog', label: 'Smog' }, { id: 'dunst', label: 'Dunst' }, { id: 'regen', label: 'Regen' }],
+    selected: new Set([s.palette]), required: true, fill: true,
+    onChange: async (selected) => { await updateSettings({ palette: [...selected][0] }); },
   });
 
   fill(root,
     h('h1', {}, 'Einstellungen'),
-    settingRow('Farben', theme),
+    h('div', { class: 'field' }, h('span', {}, 'Aussehen'), theme,
+      h('p', { class: 'small muted' }, 'Cyberpunk: eine Stadt bei Nacht, Smog und Regen. Auto folgt dem iPhone (hell oder dunkel).')),
+    h('div', { class: 'field' }, h('span', {}, 'Farben (Cyberpunk)'), palette,
+      h('p', { class: 'small muted' }, 'Smog: Bernstein und Türkis. Dunst: warmes Orange. Regen: Cyan und Pink.')),
+    settingRow('Bewegte Effekte',
+      toggle(s.effects !== 'calm', async (on) => { await updateSettings({ effects: on ? 'full' : 'calm' }); }, 'Bewegte Effekte'),
+      'Regen, Smog und Lichtkegel bewegen sich. Aus: alles steht still, schont den Akku. Im Training steht es immer still.'),
+    settingRow('Alter Fernseher',
+      toggle(s.crt, async (on) => { await updateSettings({ crt: on }); syncAmbient(); }, 'Alter Fernseher'),
+      'Dunkle Ecken und ein leichtes Flackern wie bei einem Röhrenbildschirm.'),
+    settingRow('Töne',
+      toggle(s.sounds, (on) => updateSettings({ sounds: on }), 'Töne'),
+      'Kurze Töne bei Level-Aufstieg, Erfolgen und der Lernpause. Im Training nie.'),
 
     h('h2', {}, 'Pausen-Timer'),
     stepper({
       label: 'Standard-Pause zwischen Sätzen (Sekunden)', value: s.defaultRestSec, step: 15,
       onChange: (text) => updateSettings({ defaultRestSec: Math.min(900, Math.max(15, Math.round(parseNumber(text)) || 15)) }),
     }),
-    settingRow('Vibrieren, wenn die Pause vorbei ist',
+    settingRow('Vibrieren',
       toggle(s.vibrateOn, (on) => updateSettings({ vibrateOn: on }), 'Vibrieren'),
       vibrationSupported()
-        ? 'Kurzes Antippen, ab iOS 17.4. Bei gesperrtem iPhone blinkt nur die Leiste. Unten testen.'
-        : 'Hier kein iPhone: die Pausenleiste blinkt stattdessen.'),
+        ? 'Ein kurzes Ticken, wenn du einen Satz speicherst. Das iPhone erlaubt Web-Apps Vibration nur direkt nach einem Tipp, darum blinkt am Ende der Pause der ganze Bildschirmrand statt zu vibrieren. Spürst du beim Test nichts: iPhone-Einstellungen → Töne & Haptik → Systemhaptik einschalten.'
+        : 'Hier kein iPhone: am Ende der Pause blinkt der Bildschirmrand.'),
     h('div', { class: 'spacer' }),
     h('div', { class: 'row' },
-      h('button', { class: 'btn secondary', onclick: vibrate }, 'Vibration testen'),
-      // the real situation: the phone vibrates by itself after a while, without a tap
-      h('button', { class: 'btn secondary', onclick: () => { toast('Vibriert in 5 Sekunden…'); setTimeout(vibrate, 5000); } }, 'Test in 5 s')),
+      h('button', { class: 'btn secondary', onclick: vibrate }, 'Vibration testen')),
+
+    settingRow('Gym-Modus',
+      toggle(s.bigMode, (on) => updateSettings({ bigMode: on }), 'Gym-Modus'),
+      'Extra große Zahlen und Knöpfe im Training, gut lesbar mit Abstand und verschwitzten Händen.'),
 
     h('h2', {}, 'Langhantel'),
     stepper({
@@ -70,7 +92,7 @@ export async function render(root) {
     h('div', { class: 'card about' },
       icon('logo', 'about-logo'),
       h('div', {},
-        h('div', { class: 'about-name' }, 'Training'),
+        h('div', { class: 'about-name' }, 'Life Reset'),
         h('div', { class: 'small muted' }, `Version ${APP_VERSION} · fürs iPhone`),
         h('div', { class: 'small muted' }, 'Alle Daten bleiben auf diesem iPhone, bis du sie exportierst.'))),
     h('div', { class: 'card small' },
@@ -85,7 +107,8 @@ export async function render(root) {
           toast(reached ? 'Geprüft. Eine neue Version installiert sich von selbst.' : 'Prüfen nicht möglich (offline oder lokal).');
           applyUpdateIfIdle();
         },
-      }, 'Nach Update suchen')));
+      }, 'Nach Update suchen'),
+      h('button', { class: 'btn small secondary', onclick: () => showTour() }, 'Einführung noch einmal')));
 }
 
 /** Updates never delete data; the copy from the last update can bring missing things back. */

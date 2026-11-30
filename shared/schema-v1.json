@@ -68,6 +68,23 @@
         "$ref": "#/$defs/measurement"
       },
       "description": "Optional. Body measurements."
+    },
+    "days": {
+      "type": "array",
+      "description": "The 'Heute' part (daily plan from Life Reset): one record per day that changed since the last export. Optional.",
+      "items": {
+        "$ref": "#/$defs/day"
+      }
+    },
+    "life": {
+      "$ref": "#/$defs/life"
+    },
+    "lifeTasks": {
+      "type": "array",
+      "description": "The tasks of the daily plan, so day.done ids can be named. Optional.",
+      "items": {
+        "$ref": "#/$defs/lifeTask"
+      }
     }
   },
   "$defs": {
@@ -157,10 +174,12 @@
         },
         "theme": {
           "enum": [
+            "cyber",
             "auto",
             "light",
             "dark"
-          ]
+          ],
+          "description": "cyber (cyberpunk, the default since 1.2), auto (follow the phone), light or dark."
         },
         "soundInSilentMode": {
           "type": "boolean"
@@ -566,6 +585,11 @@
           ],
           "minimum": 0,
           "description": "Optional. Partial reps done after the full reps. Not counted in volume."
+        },
+        "distanceKm": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Distance in km for cardio (minutes) sets. Optional."
         }
       }
     },
@@ -662,6 +686,205 @@
         }
       },
       "additionalProperties": false
+    },
+    "day": {
+      "type": "object",
+      "required": [
+        "date",
+        "done",
+        "updatedAt"
+      ],
+      "description": "One day of the daily plan. A day runs from 4:00 to 4:00 local time.",
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Local date (YYYY-MM-DD)."
+        },
+        "done": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids of the ticked tasks (see lifeTasks)."
+        },
+        "study": {
+          "type": "array",
+          "description": "Study sessions.",
+          "items": {
+            "type": "object",
+            "required": [
+              "at",
+              "min",
+              "ok"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "pattern": "^\\d{2}:\\d{2}$",
+                "description": "Start, local time HH:MM."
+              },
+              "min": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Length in minutes."
+              },
+              "sub": {
+                "type": "string",
+                "description": "Subject, free text, may be empty."
+              },
+              "ok": {
+                "type": "boolean",
+                "description": "true = done, false = only planned."
+              },
+              "goal": {
+                "type": "string",
+                "description": "What this session was for (Fokus). Optional."
+              }
+            }
+          }
+        },
+        "blocks": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Old Life Reset focus blocks of 50 minutes. Optional."
+        },
+        "workouts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ids of the workouts finished on this day."
+        },
+        "sets": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Hard sets of those workouts."
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "life": {
+      "type": "object",
+      "description": "Values for the whole daily plan. Optional.",
+      "properties": {
+        "startDate": {
+          "type": "string",
+          "description": "First day of the plan (YYYY-MM-DD)."
+        },
+        "best": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Best streak in days."
+        },
+        "badgesSeen": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Names of achievements already shown."
+        },
+        "exams": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "subject",
+              "date"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "lifeTask": {
+      "type": "object",
+      "required": [
+        "id",
+        "text",
+        "kind",
+        "section",
+        "attr"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "min",
+            "core",
+            "bonus"
+          ],
+          "description": "min = safety net, core = normal, bonus = extra."
+        },
+        "section": {
+          "enum": [
+            "morgen",
+            "tag",
+            "abend"
+          ]
+        },
+        "attr": {
+          "enum": [
+            "int",
+            "str",
+            "vit",
+            "cha",
+            "wil",
+            "sel"
+          ]
+        },
+        "prayer": {
+          "enum": [
+            "fajr",
+            "dhuhr",
+            "asr",
+            "maghrib",
+            "isha"
+          ]
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "description": "Only on these weekdays (0 = Sunday)."
+        },
+        "since": {
+          "type": "string"
+        },
+        "study": {
+          "type": "boolean"
+        },
+        "gym": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }

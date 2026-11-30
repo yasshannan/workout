@@ -69,7 +69,7 @@ export async function render(root) {
   const showImportPreview = (data) => {
     // after reinstalling, bring the settings back too; a file of templates only (shared/vorlagen-4-tage.json)
     // carries default settings, so it leaves yours alone
-    const templatesOnly = !data.workouts.length && !data.bodyWeights.length && !(data.measurements || []).length && !data.exercises.length;
+    const templatesOnly = !data.workouts.length && !data.bodyWeights.length && !(data.measurements || []).length && !data.exercises.length && !(data.days || []).length;
     let restoreSettings = isFreshInstall && !templatesOnly;
     const run = async () => {
       const result = await importData(data, { restoreSettings });

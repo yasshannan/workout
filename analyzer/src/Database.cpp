@@ -21,7 +21,7 @@
 // └──────────────────────────────────────────────────────────────────────────┘
 namespace {
 
-constexpr int kDataVersion = 1;
+constexpr int kDataVersion = 2;     // 2: the tables of the "Heute" part (life_*), app 1.2
 
 // The number SQLite keeps as "PRAGMA user_version", read straight from the
 // file without opening it: 4 bytes, big-endian, at byte 60 of the header.

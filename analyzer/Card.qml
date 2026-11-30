@@ -25,7 +25,7 @@ Rectangle {
         x: 16
         y: 13
         text: card.title
-        color: Theme.text
+        color: Theme.cyber ? Theme.cyan : Theme.text
         font.pixelSize: 15
         font.weight: Font.DemiBold
     }

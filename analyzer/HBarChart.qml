@@ -48,7 +48,7 @@ Item {
         if (entry.color !== undefined)
             return entry.color
         if (!signedValues)
-            return Theme.text
+            return Theme.accent
         return entry.value < 0 ? Theme.high : Theme.ok
     }
 

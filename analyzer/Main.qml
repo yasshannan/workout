@@ -19,10 +19,11 @@ ApplicationWindow {
     color: Theme.bg
 
     property int current: 0
-    readonly property var pageNames: ["Übersicht", "Muskeln", "Übungen", "Körper", "Einheiten", "Regelmäßigkeit", "Diagramme", "Erkenntnisse", "Daten", "Einstellungen"]
+    readonly property var pageNames: ["Übersicht", "Muskeln", "Übungen", "Körper", "Einheiten", "Regelmäßigkeit", "Diagramme", "Alltag", "Erkenntnisse", "Daten", "Einstellungen"]
     // where the pages are in that list (used below, so a new page means one change here)
-    readonly property int insightsPage: 7
-    readonly property int dataPage: 8
+    readonly property int lifePage: 7
+    readonly property int insightsPage: 8
+    readonly property int dataPage: 9
 
     // Read the saved display options once at start.
     Component.onCompleted: {
@@ -129,9 +130,10 @@ ApplicationWindow {
                 SessionsPage { id: sessions; anchors.fill: parent; visible: active; active: window.current === 4 }
                 ConsistencyPage { id: consistency; anchors.fill: parent; visible: active; active: window.current === 5 }
                 ChartsPage { id: charts; anchors.fill: parent; visible: active; active: window.current === 6 }
+                LifePage { id: life; anchors.fill: parent; visible: active; active: window.current === window.lifePage }
                 InsightsPage { id: insights; anchors.fill: parent; visible: active; active: window.current === window.insightsPage }
                 DataPage { id: data; anchors.fill: parent; visible: active; active: window.current === window.dataPage }
-                SettingsPage { id: settings; anchors.fill: parent; visible: active; active: window.current === 9 }
+                SettingsPage { id: settings; anchors.fill: parent; visible: active; active: window.current === 10 }
             }
         }
     }

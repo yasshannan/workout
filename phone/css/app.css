@@ -302,6 +302,12 @@ body.resting .rest-spacer { height: 140px; }
 /* Blink when the rest is over (the signal you see; the phone also vibrates) */
 @keyframes flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
 body.flash .rest { animation: flash 0.45s 3; }
+/* the end of the rest, seen from a step away: the whole edge of the screen lights up three times */
+body.flash::before {
+  content: ""; position: fixed; inset: 0; z-index: 55; pointer-events: none;
+  box-shadow: inset 0 0 0 6px var(--ok), inset 0 0 70px var(--ok);
+  animation: flash 0.45s 3;
+}
 
 /* While typing, the bars at the bottom step aside for the keyboard */
 body.typing .rest, body.typing #tabbar { display: none; }
@@ -452,3 +458,21 @@ body.typing .rest, body.typing #tabbar { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* The countdown of a timed set (plank, dead hang): big, readable from the floor */
+.countdown { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); text-align: center; }
+.countdown-label { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+.countdown-clock { display: block; font-family: var(--font-numbers); font-size: 64px; font-weight: 700; line-height: 1.1; margin: 4px 0 10px; font-variant-numeric: tabular-nums; }
+.countdown-clock.reached { color: var(--ok); }
+.countdown .row { margin-bottom: 6px; }
+
+/* "Gelöscht · Rückgängig": this message can be tapped */
+.toast.undo { pointer-events: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+.toast-undo { flex: 0 0 auto; min-height: 40px; padding: 0 14px; border: 1px solid currentColor; border-radius: 10px; background: transparent; color: inherit; font: inherit; font-weight: 700; }
+:root[data-theme="cyber"] .toast-undo { border-radius: 0; border-color: var(--accent); color: var(--accent); font-family: var(--mono); }
+/* the info about an exercise: best values and the calculator */
+.info-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.info-cell { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; text-align: center; }
+.info-cell b { display: block; font-family: var(--font-numbers); font-size: 20px; }
+.info-cell span { font-size: 12px; color: var(--muted); }
+.calc-out { font-family: var(--font-numbers); font-size: 26px; text-align: center; margin: 8px 0; }

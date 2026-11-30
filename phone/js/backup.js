@@ -1,168 +1,127 @@
-// backup.js — export to a JSON file, share it, and import a JSON file.
+// screens/backup.js — export the data to a file, or import a file.
 //
-// This is the ONLY way data leaves the phone: you tap Export and choose where
-// the file goes. Nothing is sent anywhere by itself.
+// EXPORT IN THREE STEPS, so nothing can get lost:
+//   1. "Exportieren" builds the file
+//   2. "Datei teilen / speichern" opens the share sheet (OneDrive, Dateien …)
+//   3. you check that the file arrived and confirm it. Only then do the
+//      workouts leave the phone. Until then you can share it again as often as needed.
+// A copy of the newest confirmed file stays on the phone, so it can be shared
+// again if it gets lost later.
 
-import { dropUpdateBackup } from './safety.js';
-import * as db from './db.js';
-import { SCHEMA_VERSION, APP_ID, checkImport } from './schema.js';
-import { settings, updateSettings, DEFAULT_SETTINGS } from './settings.js';
-import { reloadFromDb } from './library.js';
-import { archiveWorkouts, pruneBodyWeights, pruneMeasurements, clearExported, archivedIds, removedIds } from './archive.js';
-import { h, nowIso } from './util.js';
+import { h, fill, go, daysAgoText, formatDateTime, toast } from '../util.js';
+import * as db from '../db.js';
+import { exportStatus, buildExport, deliverFile, markExported, lastExportFile, readImportFile, importData } from '../backup.js';
+import { toggle } from '../components.js';
 
-/** When was the last export, and how much is waiting to be exported? */
-export async function exportStatus() {
-  const lastExportAt = await db.getMeta('lastExportAt', null);
-  const isNew = (record) => !lastExportAt || record.updatedAt > lastExportAt;
-  const workouts = (await db.getAll('workouts')).filter((w) => w.finishedAt && isNew(w));
-  const bodyWeights = (await db.getAll('bodyWeights')).filter(isNew);
-  const measurements = (await db.getAll('measurements')).filter(isNew);
-  return {
-    lastExportAt,
-    pendingWorkouts: workouts.filter((w) => !w.deletedAt).length,
-    pendingBodyWeights: bodyWeights.filter((b) => !b.deletedAt).length,
-    pendingMeasurements: measurements.filter((m) => !m.deletedAt).length,
-    pendingTotal: workouts.length + bodyWeights.length + measurements.length,
-  };
-}
+export async function render(root) {
+  const status = await exportStatus();
+  const neverExported = !status.lastExportAt;
+  const isFreshInstall = (await db.getAll('workouts')).length + (await db.getAll('archive')).length === 0;
+  const saved = await lastExportFile();
 
-/**
- * Build the export file: everything that changed since the last export (the
- * first time: everything). Exercises and templates are always included
- * completely: they are small, and the Windows app then always knows your own
- * exercises and muscle mapping. Returns { data, file, exportedAt }.
- */
-export async function buildExport() {
-  const exportedAt = nowIso();
-  const since = await db.getMeta('lastExportAt', null);
-  const isNew = (record) => !since || record.updatedAt > since;
-  const s = settings();
-
-  const data = {
-    schemaVersion: SCHEMA_VERSION,
-    app: APP_ID,
-    exportedAt,
-    exportType: since ? 'incremental' : 'full',
-    changedSince: since,
-    // unit, soundOn and effortScale are fixed in this app but still part of the file format
-    settings: { unit: 'kg', defaultRestSec: s.defaultRestSec, soundOn: false, vibrateOn: s.vibrateOn,
-                keepScreenOn: s.keepScreenOn, effortScale: 'rpe', theme: s.theme },
-    exercises: await db.getAll('exercises'),
-    templates: await db.getAll('templates'),
-    // the running workout is not exported; it goes out once it is finished
-    workouts: (await db.getAll('workouts')).filter((w) => w.finishedAt && isNew(w))
-      .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1)),
-    bodyWeights: (await db.getAll('bodyWeights')).filter(isNew)
-      .sort((a, b) => (a.measuredAt < b.measuredAt ? -1 : 1)),
-    measurements: (await db.getAll('measurements')).filter(isNew)
-      .sort((a, b) => (a.measuredAt < b.measuredAt ? -1 : 1)),
+  // The phone only opens the share sheet straight from a tap, so nothing slow
+  // may happen between the tap on "teilen" and the share itself.
+  const exportArea = h('div', {});
+  const prepare = async () => {
+    const { data, file, exportedAt } = await buildExport();
+    let shared = false;
+    const share = async () => {
+      const outcome = await deliverFile(file);
+      if (outcome === 'cancelled') return toast('Teilen abgebrochen');
+      shared = true;
+      paintExport();
+    };
+    const confirm = async () => {
+      const moved = await markExported(exportedAt, file);
+      toast(moved > 0 ? `Gesichert ✓ ${moved} ${moved === 1 ? 'Training' : 'Trainings'} vom iPhone entfernt` : 'Gesichert ✓');
+      go('#/backup');
+    };
+    const paintExport = () => fill(exportArea, h('div', { class: 'card' },
+      h('h3', {}, shared ? 'Ist die Datei angekommen?' : 'Datei ist bereit'),
+      h('p', { class: 'small muted' }, file.name),
+      h('p', {}, `${data.workouts.length} Trainings, ${data.bodyWeights.length} Körpergewichte, ${data.measurements.length} Körpermaße · ${Math.max(1, Math.round(file.size / 1024))} KB`),
+      shared
+        ? [
+            h('p', { class: 'small' }, 'Schau kurz in OneDrive oder „Dateien“ nach, ob sie dort ist. Erst nach deiner Bestätigung werden die Trainings vom iPhone entfernt.'),
+            h('button', { class: 'btn block big', onclick: confirm }, '✓ Ja, angekommen'),
+            h('div', { class: 'spacer' }),
+            h('button', { class: 'btn block secondary', onclick: share }, 'Nein – nochmal teilen'),
+          ]
+        : h('button', { class: 'btn block big', onclick: share }, 'Datei teilen / speichern')));
+    paintExport();
   };
 
-  // File name with the local date and time, e.g. workout-2026-11-16-2118.json
-  const d = new Date();
-  const two = (n) => String(n).padStart(2, '0');
-  const name = `workout-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}.json`;
-  const file = new File([JSON.stringify(data, null, 1)], name, { type: 'application/json' });
-  return { data, file, exportedAt };
-}
+  // Import: choose a file, show what is in it, then merge.
+  const importArea = h('div', {});
+  const fileInput = h('input', {
+    type: 'file', accept: '.json,application/json', hidden: true,
+    onchange: async () => {
+      const file = fileInput.files[0];
+      fileInput.value = '';                 // allows choosing the same file again later
+      if (!file) return;
+      try {
+        showImportPreview(await readImportFile(file));
+      } catch (error) {
+        fill(importArea, h('div', { class: 'card notice' }, error.message));
+      }
+    },
+  });
+  const showImportPreview = (data) => {
+    // after reinstalling, bring the settings back too; a file of templates only (shared/vorlagen-4-tage.json)
+    // carries default settings, so it leaves yours alone
+    const templatesOnly = !data.workouts.length && !data.bodyWeights.length && !(data.measurements || []).length && !data.exercises.length && !(data.days || []).length;
+    let restoreSettings = isFreshInstall && !templatesOnly;
+    const run = async () => {
+      const result = await importData(data, { restoreSettings });
+      fill(importArea, h('div', { class: 'card' },
+        h('h3', {}, 'Import fertig'),
+        h('p', {}, `${result.added} neu, ${result.updated} aktualisiert, ${result.unchanged} schon aktuell.`),
+        h('p', { class: 'small muted' }, '„Letztes Mal“ und deine Rekorde enthalten jetzt die importierten Trainings.')));
+    };
+    fill(importArea, h('div', { class: 'card' },
+      h('h3', {}, 'Diese Datei importieren?'),
+      h('p', {}, `Exportiert am ${formatDateTime(data.exportedAt)}.`),
+      h('p', {}, `${data.workouts.length} Trainings, ${data.templates.length} Vorlagen, ${data.bodyWeights.length} Körpergewichte.`),
+      h('p', { class: 'small muted' }, 'Nichts wird doppelt angelegt. Die Trainings werden nur für „Letztes Mal“ und deine Rekorde verwendet; der Verlauf zeigt sie mit ✓.'),
+      h('div', { class: 'setting' },
+        h('div', { class: 'label' }, 'Auch die Einstellungen aus der Datei übernehmen'),
+        h('div', { class: 'control' }, toggle(restoreSettings, (on) => { restoreSettings = on; }, 'Einstellungen übernehmen'))),
+      h('div', { class: 'spacer' }),
+      h('button', { class: 'btn block', onclick: run }, 'Importieren')));
+  };
 
-/**
- * Hand the file to the user. Must be called straight from a button tap.
- *  1. the share sheet (OneDrive, Files, Mail, AirDrop …) if the phone can share files
- *  2. otherwise a normal download (Android Chrome does not share .json files)
- * Returns 'shared', 'downloaded' or 'cancelled'.
- */
-export async function deliverFile(file) {
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] });
-      return 'shared';
-    } catch (error) {
-      if (error.name === 'AbortError') return 'cancelled';     // the share sheet was closed
-    }
-  }
-  const url = URL.createObjectURL(file);
-  const link = h('a', { href: url, download: file.name });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  return 'downloaded';
-}
+  const waiting = [
+    status.pendingWorkouts ? `${status.pendingWorkouts} Trainings` : null,
+    status.pendingBodyWeights ? `${status.pendingBodyWeights} Körpergewichte` : null,
+    status.pendingMeasurements ? `${status.pendingMeasurements} Körpermaße` : null,
+  ].filter(Boolean);
 
-/**
- * You confirmed that the file arrived: remember the time, keep a copy of the
- * file (only the newest one, so it can be shared again if it gets lost later),
- * and move everything that was in it off the phone. Returns how many workouts moved.
- * Until this is called nothing is removed: a file that never arrived costs nothing.
- */
-export async function markExported(exportedAt, file) {
-  await db.setMeta('lastExportFile', { name: file.name, text: await file.text(), exportedAt });
-  await db.setMeta('lastExportAt', exportedAt);
-  const moved = await clearExported(exportedAt);
-  await dropUpdateBackup();                 // the file now holds everything the copy held
-  return moved;
-}
+  fill(root,
+    h('div', { class: 'topbar' }, h('a', { class: 'btn ghost', href: '#/home' }, '‹ Start')),
+    h('h1', {}, 'Export / Import'),
 
-/** The copy of the newest confirmed export as a File, or null. */
-export async function lastExportFile() {
-  const saved = await db.getMeta('lastExportFile', null);
-  return saved ? { file: new File([saved.text], saved.name, { type: 'application/json' }), exportedAt: saved.exportedAt } : null;
-}
+    h('div', { class: 'card' },
+      h('div', {}, 'Letzter Export: ', h('strong', {}, neverExported ? 'noch nie' : daysAgoText(status.lastExportAt))),
+      h('div', { class: waiting.length ? 'status-warn' : 'muted' },
+        waiting.length ? `Wartet: ${waiting.join(', ')}.` : 'Alles ist exportiert.')),
 
-/** Read and check a file chosen by the user. Throws an Error with a readable message. */
-export async function readImportFile(file) {
-  let data;
-  try {
-    data = JSON.parse(await file.text());
-  } catch (error) {
-    throw new Error('Diese Datei ist keine gültige JSON-Datei.');
-  }
-  return checkImport(data);
-}
+    // Always possible: the file also carries your exercises and templates.
+    h('button', { class: 'btn block big', onclick: prepare }, 'Exportieren'),
+    exportArea,
+    h('p', { class: 'small muted' },
+      'Speichere die Datei in OneDrive oder „Dateien“ (die Windows-App holt sie dort automatisch ab) oder schick sie dir per Mail. '
+      + 'Nach deiner Bestätigung verlassen die Trainings das iPhone. Der Verlauf behält für jedes ein ✓, „Letztes Mal“ und deine Rekorde bleiben.'),
 
-/**
- * Merge an imported file into the phone (for example after reinstalling the app).
- * The rule is the same as in the Windows app, and it prevents duplicates:
- *   unknown id               → add
- *   known id, file is newer  → replace
- *   known id, file is older  → keep what we have
- * Records that already left the phone count as known.
- * The imported workouts come from an export, so they are saved elsewhere already:
- * they are folded into the records and moved off the phone straight away.
- * Returns counts: { added, updated, unchanged }.
- */
-export async function importData(data, { restoreSettings = false } = {}) {
-  const result = { added: 0, updated: 0, unchanged: 0 };
-  const gone = new Set([...await archivedIds(), ...await removedIds()]);
-  for (const storeName of ['exercises', 'templates', 'workouts', 'bodyWeights', 'measurements']) {
-    const existing = new Map((await db.getAll(storeName)).map((record) => [record.id, record]));
-    const toWrite = [];
-    for (const record of data[storeName] || []) {
-      const mine = existing.get(record.id);
-      if (!mine && gone.has(record.id)) result.unchanged++;
-      else if (!mine) { toWrite.push(record); result.added++; }
-      else if (record.updatedAt > mine.updatedAt) { toWrite.push(record); result.updated++; }
-      else result.unchanged++;
-    }
-    await db.putMany(storeName, toWrite);
-  }
-  if (restoreSettings && data.settings) {
-    const patch = {};
-    for (const key of Object.keys(DEFAULT_SETTINGS)) {
-      if (key in data.settings) patch[key] = data.settings[key];
-    }
-    await updateSettings(patch);
-  }
-  await reloadFromDb();
+    saved ? [
+      h('h2', {}, 'Letzter Export'),
+      h('div', { class: 'card' },
+        h('p', { class: 'small' }, `${saved.file.name} · ${formatDateTime(saved.exportedAt)}`),
+        h('p', { class: 'small muted' }, 'Eine Kopie bleibt bis zum nächsten Export auf dem iPhone, falls die Datei verloren geht.'),
+        h('button', { class: 'btn block secondary', onclick: async () => { const outcome = await deliverFile(saved.file); if (outcome !== 'cancelled') toast('Erneut geteilt'); } }, 'Letzten Export nochmal teilen')),
+    ] : null,
 
-  const workoutsFromFile = new Set(data.workouts.map((workout) => workout.id));
-  const weightsFromFile = new Set(data.bodyWeights.map((entry) => entry.id));
-  const measuresFromFile = new Set((data.measurements || []).map((entry) => entry.id));
-  const lastExportAt = await db.getMeta('lastExportAt', null);
-  await archiveWorkouts((workout) => workoutsFromFile.has(workout.id));
-  await pruneBodyWeights((entry) => weightsFromFile.has(entry.id) || (lastExportAt && entry.updatedAt <= lastExportAt));
-  await pruneMeasurements((entry) => measuresFromFile.has(entry.id) || (lastExportAt && entry.updatedAt <= lastExportAt));
-  return result;
+    h('h2', {}, 'Import'),
+    h('button', { class: 'btn block secondary', onclick: () => fileInput.click() }, 'Sicherungsdatei importieren'),
+    fileInput,
+    importArea);
 }

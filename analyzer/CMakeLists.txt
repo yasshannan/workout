@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(Workout VERSION 1.1 LANGUAGES CXX)
+project(Workout VERSION 1.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,7 +34,7 @@ qt_add_qml_module(appWorkout
         HBarChart.qml StackedBarChart.qml DonutChart.qml MatrixChart.qml
         # pages
         OverviewPage.qml MusclesPage.qml StrengthPage.qml BodyWeightPage.qml SessionsPage.qml
-        ConsistencyPage.qml ChartsPage.qml InsightsPage.qml DataPage.qml SettingsPage.qml
+        ConsistencyPage.qml ChartsPage.qml LifePage.qml InsightsPage.qml DataPage.qml SettingsPage.qml
 )
 
 # The SQL files are built into the .exe, so the app is one program plus Qt's DLLs.

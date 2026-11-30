@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0 — 30.11.2026 — neo-noir, plan editor, prayers, Fokus breaks
+
+- iPhone look: a city at night in smog and rain (Blade Runner style), three colour schemes (Smog, Dunst,
+  Regen), calm effects that stand still during a workout, gym mode with big numbers, a five-step tour.
+- Workout: countdown for timed sets, distance for cardio, undo after deleting a set or an exercise,
+  best values and a rep calculator per exercise, one rep more than last time inside a rep range.
+- Heute: plan editor (times, gym days, hide / rename / own tasks, from today on), prayer minutes like the
+  mosque, GPS place, Friday prayer, Qibla compass, Ramadan with Suhur and Iftar, Hijri date, exams with
+  target hours, the Quran page, the evening debrief, reminders through the iPhone calendar (.ics).
+- Fokus: a goal per session and a 10-minute break after 50 minutes. Daten: trainings per week and hard
+  sets per muscle this week. The export reminder comes after 4 weeks.
+- Data: lifePlan in the export, set.distanceKm, study goal, exam targetHours, life.quran (all optional).
+
 ## 1.0.3 — 21.11.2026 — updates never delete data
 
 - iPhone: before the first start of every new version the app copies all data; Einstellungen →

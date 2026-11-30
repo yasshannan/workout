@@ -9,10 +9,10 @@
 //   a weight) turns gold with a ★; an exercise card turns gold when you moved
 //   more kilograms than ever before WITH THE SAME NUMBER OF SETS.
 
-import { h, fill, go, formatDuration, formatCountdown, formatDate, formatThousands, toast, openSheet, confirmSheet, reducedMotion } from '../util.js';
+import { h, fill, go, formatDuration, formatCountdown, formatDate, formatThousands, toast, openSheet, confirmSheet, reducedMotion, undoToast } from '../util.js';
 import * as W from '../workout.js';
 import { getExercise, saveSetup } from '../library.js';
-import { formatSet, formatRepTarget, formatWeight, formatNumber, parseNumber, repUnit, UNIT_SHORT } from '../format.js';
+import { formatSet, formatRepTarget, formatWeight, formatNumber, parseNumber, repUnit, UNIT_SHORT, weightStep } from '../format.js';
 import { loadRecords, findNewRecords, volumeComparison, getLastSession, loadTrends, sessionScore, addTrendPoint, localDay } from '../records.js';
 import { latestBodyWeightKg } from '../bodyWeights.js';
 import { onTick } from '../clock.js';
@@ -20,7 +20,7 @@ import { setFields, setRows, draftFromSet, readDraft, recordText, sparkline } fr
 import { openExercisePicker } from '../dialogs/exercisePicker.js';
 import { openExerciseEditor } from '../dialogs/exerciseEditor.js';
 import { openSetSheet } from '../dialogs/setSheet.js';
-import { tap } from '../device.js';
+import { tap, flashScreen } from '../device.js';
 import { settings } from '../settings.js';
 
 let root = null;                 // the element this screen draws into
@@ -139,11 +139,14 @@ function entryCard(entry, timings, index) {
       setFields(draftFor(entry), exercise, { repTarget: target }),
       h('button', { class: 'btn block big', id: 'log-set', onclick: () => logSet(entry, exercise) }, '✓ Satz speichern'),
       nextButton(entry, plan, done),
-      running
-        ? h('button', { class: 'btn ghost block small', onclick: cancelSet },
-            '■ Satz läuft ', h('span', { dataset: { since: state.setStartedAt } }, formatDuration(Date.now() - Date.parse(state.setStartedAt))),
-            ' · abbrechen')
-        : h('button', { class: 'btn ghost block small', onclick: startSet }, '▶ Satz starten (misst die Satzdauer)')),
+      running && timedTarget(entry, exercise)
+        ? countdownPanel(entry, exercise)
+        : running
+          ? h('button', { class: 'btn ghost block small', onclick: cancelSet },
+              '■ Satz läuft ', h('span', { dataset: { since: state.setStartedAt } }, formatDuration(Date.now() - Date.parse(state.setStartedAt))),
+              ' · abbrechen')
+          : h('button', { class: 'btn ghost block small', onclick: startSet },
+              timedTarget(entry, exercise) ? `▶ Countdown starten (${timedTarget(entry, exercise)} s)` : '▶ Satz starten (misst die Satzdauer)')),
     h('label', { class: 'field' }, h('span', {}, 'Notizen zur Übung'),
       h('textarea', { value: entry.notes, onchange: (event) => W.changeActive(() => { entry.notes = event.target.value; }) })));
 }
@@ -171,6 +174,33 @@ function nextButton(entry, plan, done) {
       if (card) card.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
     },
   }, h('span', { class: 'next-name' }, `Weiter: ${exercise ? exercise.name : 'nächste Übung'}`), '›');
+}
+
+/**
+ * Exercises held for a time (plank, dead hang, farmer's walk): the target in
+ * seconds is what is in the field (pre-filled from last time or the template).
+ */
+function timedTarget(entry, exercise) {
+  if (repUnit(exercise) !== 'seconds') return 0;
+  const sec = Math.round(parseNumber(draftFor(entry).reps));
+  return sec > 0 ? sec : 0;
+}
+
+/** The running countdown of a timed set: big numbers, then "+0:05" after the target. */
+function countdownPanel(entry, exercise) {
+  const target = timedTarget(entry, exercise);
+  const clock = h('span', { class: 'countdown-clock', dataset: { countdown: active.state.setStartedAt, targetSec: String(target) } }, formatDuration(target * 1000));
+  clock.addEventListener('countdown-done', () => {
+    flashScreen();                                   // seen from the floor: the edge of the screen lights up
+    if (settings().vibrateOn) tap();                 // only works if iOS allows it (no tap here)
+  });
+  return h('div', { class: 'countdown' },
+    h('div', { class: 'countdown-label' }, `Countdown · Ziel ${target} s`),
+    clock,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn secondary', onclick: cancelSet }, 'Abbrechen'),
+      h('button', { class: 'btn', onclick: () => logSet(entry, exercise) }, '✓ Fertig')),
+    h('div', { class: 'small muted' }, 'Beim Speichern wird die gemessene Zeit eingetragen.'));
 }
 
 /** "Letztes Mal (Mo., 9. Nov.): 60 kg × 8 · 60 kg × 8 · 60 kg × 7" */
@@ -225,8 +255,14 @@ function trendLine(entry, exercise) {
 /** "↑ Letztes Mal alle Sätze ≥ 12 → +2,5 kg" before the first working set. */
 function progressionLine(entry, exercise, plan) {
   if (entry.sets.some((set) => set.type === 'work')) return null;
-  const step = W.progression(lastSessions.get(entry.exerciseId), plan, exercise);
-  return step ? h('div', { class: 'progress-line' }, `↑ ${step.text}`) : null;
+  const last = lastSessions.get(entry.exerciseId);
+  const step = W.progression(last, plan, exercise);
+  if (step) return h('div', { class: 'progress-line' }, `↑ ${step.text}`);
+  // inside a rep range: one more rep than last time, until the top is reached in every set
+  if (last && plan && plan.repsMax > plan.repsMin && repUnit(exercise) === 'reps' && last.sets.some((set) => set.type === 'work')) {
+    return h('div', { class: 'progress-line' }, `↑ Heute je 1 Wdh. mehr als letztes Mal · bei ${plan.repsMax} in allen Sätzen kommt mehr Gewicht`);
+  }
+  return null;
 }
 
 /** Plan warm-ups (before the first working set), or show the ones still to do. */
@@ -263,10 +299,16 @@ function restBar() {
   const time = h('span', { class: 'rest-time' }, '0:00');
   const target = h('span', { class: 'rest-target' }, '');
   const fillBar = h('div', { class: 'rest-bar-fill' });
+  // the ring of the cyberpunk look (hidden in Hell and Dunkel): fills up during the rest
+  const ring = h('div', { class: 'rest-ring', 'aria-hidden': 'true' });
+  ring.innerHTML = '<svg viewBox="0 0 46 46"><circle class="trk" cx="23" cy="23" r="20" transform="rotate(-90 23 23)"/>'
+    + '<circle class="val" cx="23" cy="23" r="20" stroke-dashoffset="125.7" transform="rotate(-90 23 23)"/>'
+    + '<text class="rt" x="23" y="26.5" text-anchor="middle">0:00</text></svg>';
   const panel = h('div', { class: 'rest', hidden: true, role: 'timer' },
     h('div', { class: 'rest-inner' },
       h('div', { class: 'rest-bar' }, fillBar),
       h('div', { class: 'rest-main' },
+        ring,
         // tapping the time switches between the slim bar and big numbers
         h('button', { class: 'rest-clock', 'aria-label': 'Pause groß oder klein anzeigen', onclick: () => expandRest(!active.state.restExpanded) },
           label, time, target),
@@ -274,7 +316,7 @@ function restBar() {
           h('button', { class: 'btn small', 'aria-label': '15 Sekunden weniger', onclick: () => adjustRest(-15) }, '−15'),
           h('button', { class: 'btn small', 'aria-label': '15 Sekunden mehr', onclick: () => adjustRest(15) }, '+15'),
           h('button', { class: 'btn small solid', onclick: startSet }, '▶ Los')))));
-  rest = { panel, label, time, fillBar, target };
+  rest = { panel, label, time, fillBar, target, ringValue: ring.querySelector('.val'), ringText: ring.querySelector('.rt') };
   return panel;
 }
 
@@ -293,7 +335,9 @@ function updateRest(now) {
   rest.label.textContent = changing ? (over ? 'Wechseln – los!' : 'Wechsel') : (over ? 'Pause vorbei – los!' : 'Pause');
   // Before the target: count down. After it: count up ("+0:12").
   rest.time.textContent = over ? `+${formatDuration(-info.remainingMs)}` : formatCountdown(info.remainingMs);
+  rest.ringText.textContent = rest.time.textContent;
   rest.fillBar.style.transform = `scaleX(${Math.min(1, info.elapsedMs / info.targetMs)})`;
+  rest.ringValue.setAttribute('stroke-dashoffset', String(125.7 * (1 - Math.min(1, info.elapsedMs / info.targetMs))));
   rest.target.textContent = `Ziel ${formatDuration(info.targetMs)}`;
 }
 
@@ -335,6 +379,10 @@ async function setWarmups(entry, list, work = null) {
 }
 
 async function logSet(entry, exercise) {
+  // a timed set that was started: the measured time counts
+  if (repUnit(exercise) === 'seconds' && active.state.setStartedAt && active.state.entryId === entry.id) {
+    draftFor(entry).reps = String(Math.max(1, Math.round((Date.now() - Date.parse(active.state.setStartedAt)) / 1000)));
+  }
   const values = readDraft(draftFor(entry), exercise, toast);
   if (!values) return;
   if (settings().vibrateOn) tap();      // a tick you feel: the set is saved (must happen during the tap)
@@ -380,9 +428,15 @@ function editSet(entry, set, exercise) {
       await paint();
     },
     onDelete: async () => {
+      const at = entry.sets.indexOf(set);
       await W.changeActive(() => { entry.sets = entry.sets.filter((s) => s.id !== set.id); });
       drafts.delete(entry.id);
       await paint();
+      undoToast('Satz gelöscht', async () => {
+        await W.changeActive(() => { entry.sets.splice(Math.min(at, entry.sets.length), 0, set); });
+        drafts.delete(entry.id);
+        await paint();
+      });
     },
   });
 }
@@ -428,6 +482,7 @@ function entryMenu(entry, exercise, index) {
         class: 'btn block secondary',
         onclick: async () => { close(); await W.toggleSupersetWithPrevious(entry.id); await paint(); },
       }, inSupersetWithAbove ? 'Supersatz mit der Übung darüber auflösen' : 'Als Supersatz mit der Übung darüber') : null,
+      exercise ? h('button', { class: 'btn block secondary', onclick: () => { close(); openExerciseInfo(entry, exercise); } }, 'Bestwerte und Rechner') : null,
       exercise ? h('button', {
         class: 'btn block secondary',
         onclick: () => { close(); openExerciseEditor(exercise, { onDone: paint }); },
@@ -436,13 +491,70 @@ function entryMenu(entry, exercise, index) {
         class: 'btn block danger',
         onclick: async () => {
           close();
-          if (entry.sets.length > 0 && !await confirmSheet('Diese Übung mit ihren Sätzen aus dem Training entfernen?', 'Entfernen', { danger: true })) return;
+          const at = active.workout.exercises.indexOf(entry);
           await W.changeActive((w) => { w.exercises = w.exercises.filter((e) => e.id !== entry.id); });
           await paint();
+          undoToast(`${exercise ? exercise.name : 'Übung'} entfernt`, async () => {
+            await W.changeActive((w) => { w.exercises.splice(Math.min(at, w.exercises.length), 0, entry); });
+            await paint();
+          });
         },
       }, 'Aus dem Training entfernen'),
       h('button', { class: 'btn block ghost', onclick: close }, 'Abbrechen')),
   ]);
+}
+
+/**
+ * The best values of an exercise (from the records that stay on the phone) and
+ * a calculator: "with 8 reps you should manage about 72,5 kg".
+ */
+function openExerciseInfo(entry, exercise) {
+  const record = history.get(exercise.id);
+  const unit = repUnit(exercise);
+  const step = weightStep(exercise);
+  const e1rm = record && record.bestE1rm > 0 ? record.bestE1rm : 0;
+  // best weight for at least r reps, from "weight → most reps"
+  const bestFor = (r) => {
+    let best = null;
+    if (record) for (const [kg, reps] of record.repsAt) if (reps >= r && (best === null || kg > best)) best = kg;
+    return best;
+  };
+  const cells = unit === 'reps' && exercise.loadType === 'external'
+    ? [1, 3, 5, 8, 10, 12].map((r) => [r, bestFor(r)]).filter(([, kg]) => kg !== null) : [];
+  const points = trends.get(exercise.id) || [];
+  openSheet((close) => {
+    const out = h('div', { class: 'calc-out' }, '–');
+    const calc = (text) => {
+      const reps = Math.round(parseNumber(text));
+      if (!e1rm || !(reps >= 1 && reps <= 30)) { out.textContent = '–'; return; }
+      const kg = Math.round(e1rm / (1 + reps / 30) / step) * step;
+      out.textContent = `${reps} Wdh. → etwa ${formatWeight(kg)}`;
+    };
+    const repsField = stepperField('Wiederholungen', '8', calc);
+    calc('8');
+    return [
+      h('h3', {}, exercise.name),
+      !record ? h('p', { class: 'muted' }, 'Noch keine Sätze bei dieser Übung.') : null,
+      record && e1rm ? h('p', {}, 'Geschätztes Maximum (1 Wdh.): ', h('b', {}, formatWeight(Math.round(e1rm * 2) / 2))) : null,
+      record && record.maxWeightKg > 0 ? h('p', {}, 'Schwerstes Gewicht: ', h('b', {}, formatWeight(record.maxWeightKg))) : null,
+      record && record.bestSet ? h('p', {}, 'Bester Satz: ', h('b', {}, formatSet(record.bestSet, exercise))) : null,
+      cells.length ? [h('h2', {}, 'Bestwerte'), h('div', { class: 'info-grid' }, cells.map(([r, kg]) => h('div', { class: 'info-cell' }, h('b', {}, formatWeight(kg)), h('span', {}, `${r === 1 ? '1 Wdh.' : `${r} Wdh.`}`))))] : null,
+      points.length >= 3 ? [h('h2', {}, 'Verlauf'), h('div', { class: 'trend-line' }, sparkline(points.map((pt) => pt.s), { width: 220, height: 44 }), h('span', {}, `${points.length} Trainings`))] : null,
+      e1rm ? [h('h2', {}, 'Rechner'), h('p', { class: 'small muted' }, 'Wie viel schaffst du bei so vielen Wiederholungen? Geschätzt aus deinem besten Satz.'), repsField, out] : null,
+      h('button', { class: 'btn block secondary', onclick: close }, 'Schließen'),
+    ];
+  });
+}
+
+/** A small − / + number field for the calculator. */
+function stepperField(label, value, onChange) {
+  const input = h('input', { class: 'stepper-input', type: 'text', inputmode: 'numeric', value, 'aria-label': label });
+  const bump = (d) => { input.value = String(Math.max(1, Math.min(30, (Math.round(parseNumber(input.value)) || 0) + d))); onChange(input.value); };
+  input.addEventListener('input', () => onChange(input.value));
+  return h('div', { class: 'row', style: 'align-items:center' },
+    h('button', { class: 'btn secondary step fixed', style: 'width:64px', type: 'button', 'aria-label': `${label}: weniger`, onclick: () => bump(-1) }, '−'),
+    input,
+    h('button', { class: 'btn secondary step fixed', style: 'width:64px', type: 'button', 'aria-label': `${label}: mehr`, onclick: () => bump(1) }, '+'));
 }
 
 async function finish() {

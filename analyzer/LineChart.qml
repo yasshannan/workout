@@ -206,11 +206,11 @@ Item {
 
             ShapePath {                                     // soft fill under the line
                 strokeColor: "transparent"
-                fillColor: Theme.alpha(Theme.text, 0.08)
+                fillColor: Theme.alpha(Theme.accent, 0.08)
                 PathPolyline { path: chart.areaPath }
             }
             ShapePath {                                     // the line itself
-                strokeColor: Theme.text
+                strokeColor: Theme.accent
                 strokeWidth: 2.5
                 fillColor: "transparent"
                 capStyle: ShapePath.RoundCap
@@ -235,7 +235,7 @@ Item {
             y: chart.topPad + chart.py(modelData.y) - height / 2
             color: gold ? Theme.gold : Theme.surface
             border.width: 2
-            border.color: gold ? Theme.gold : Theme.text
+            border.color: gold ? Theme.gold : Theme.accent
             scale: t
         }
     }

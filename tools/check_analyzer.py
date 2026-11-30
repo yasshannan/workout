@@ -176,6 +176,31 @@ def import_data(db, data, file_name="(memory)"):
                 "arm_cm": o.get("armCm"), "thigh_cm": o.get("thighCm"), "calf_cm": o.get("calfCm"),
                 "body_fat_pct": o.get("bodyFatPct"), "updated_at": o["updatedAt"], "deleted_at": o.get("deletedAt"),
                 "raw_json": raw(o)})
+    # the "Heute" part (files from before app 1.2 have none)
+    for order, t in enumerate(data.get("lifeTasks", [])):
+        days = ("," + ",".join(str(d) for d in t["days"]) + ",") if t.get("days") else None
+        db.run_block("upsert_life_task", {"id": t["id"], "sort_order": order, "text": t["text"], "kind": t["kind"],
+                                          "section": t.get("section"), "attr": t.get("attr"), "prayer": t.get("prayer"),
+                                          "days": days, "since": t.get("since"), "study": 1 if t.get("study") else 0,
+                                          "gym": 1 if t.get("gym") else 0})
+    if data.get("lifeTasks"):
+        db.run_block("save_meta", {"key": "lifeTasks", "value": json.dumps(data["lifeTasks"], separators=(",", ":"), ensure_ascii=False)})
+    for o in data.get("days", []):
+        row = db.execute("SELECT updated_at FROM life_days WHERE day = :day", {"day": o["date"]}).fetchone()
+        if row and o["updatedAt"] <= row[0]:
+            counts["unchanged"] += 1
+            continue
+        counts["updated" if row else "added"] += 1
+        db.run_block("upsert_life_day", {"day": o["date"], "blocks": o.get("blocks", 0), "sets": o.get("sets", 0),
+                                         "updated_at": o["updatedAt"], "raw_json": raw(o)})
+        db.run_block("clear_life_day", {"day": o["date"]})
+        for task in o.get("done", []):
+            db.run_block("insert_life_done", {"day": o["date"], "task_id": task})
+        for i, st in enumerate(o.get("study", [])):
+            db.run_block("insert_life_study", {"day": o["date"], "sort_order": i, "at": st.get("at"), "minutes": st.get("min", 0),
+                                               "subject": (st.get("sub") or "").strip(), "ok": 1 if st.get("ok", True) else 0})
+    if isinstance(data.get("life"), dict):
+        db.run_block("save_meta", {"key": "life", "value": raw(data["life"])})
     db.run_block("save_meta", {"key": "settings", "value": raw(data.get("settings", {}))})
     db.run_block("note_export", {"exported_at": data["exportedAt"]})
     db.run_block("log_import", {"imported_at": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "file_name": file_name,

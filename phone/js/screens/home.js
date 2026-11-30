@@ -9,7 +9,6 @@ import { listHistory } from '../archive.js';
 import { listBodyWeights, saveTodaysBodyWeight } from '../bodyWeights.js';
 import { listMeasurements } from '../measurements.js';
 import { exportStatus } from '../backup.js';
-import { updateSettings, isLightMode } from '../settings.js';
 import { formatWeight, parseNumber, roundKg } from '../format.js';
 import { muscleRecovery, anyLoad } from '../recovery.js';
 import { recoveryCard } from '../bodymap.js';
@@ -30,13 +29,7 @@ export async function render(root) {
 
   fill(root,
     h('div', { class: 'topbar' },
-      h('h1', {}, icon('logo', 'logo-mark'), 'Training'),
-      // the light/dark button of Main.qml in the Qt project, as a round iOS button
-      h('button', {
-        class: 'btn round secondary',
-        'aria-label': isLightMode() ? 'Dunkles Design' : 'Helles Design',
-        onclick: async () => { await updateSettings({ theme: isLightMode() ? 'dark' : 'light' }); go('#/home'); },
-      }, icon(isLightMode() ? 'moon' : 'sun'))),
+      h('h1', {}, icon('logo', 'logo-mark'), 'Training')),
 
     isInstalled() ? null : h('div', { class: 'card notice small' }, installHint()),
 
@@ -45,6 +38,10 @@ export async function render(root) {
           'Training fortsetzen · ',
           h('span', { dataset: { since: active.workout.startedAt } }, formatDuration(Date.now() - Date.parse(active.workout.startedAt))))
       : h('button', { class: 'btn block big', onclick: () => start(null) }, 'Training starten'),
+
+    h('div', { class: 'row', style: 'margin-top:10px' },
+      h('a', { class: 'btn secondary', href: '#/history' }, 'Verlauf'),
+      h('a', { class: 'btn secondary', href: '#/templates' }, 'Vorlagen')),
 
     active ? null : [
       h('h2', {}, 'Aus einer Vorlage starten'),
@@ -81,14 +78,16 @@ function installHint() {
 }
 
 /**
- * "Letzter Export: vor 3 Tagen" and what is still waiting. After a week (or
- * with 3 workouts and no export yet) the card asks more clearly: until it is
- * exported, a workout exists only on this iPhone.
+ * "Letzter Export: vor 3 Tagen" and what is still waiting. After 4 weeks (or,
+ * before the first export, when the oldest waiting workout is 4 weeks old) the
+ * card asks more clearly: until it is exported, a workout exists only on this iPhone.
  */
+export const EXPORT_EVERY_DAYS = 28;
 function exportCard(status) {
   const waiting = status.pendingWorkouts;
-  const days = status.lastExportAt ? (Date.now() - Date.parse(status.lastExportAt)) / 86400000 : null;
-  const overdue = waiting > 0 && (days === null ? waiting >= 3 : days >= 7);
+  const since = status.lastExportAt || status.oldestPendingAt;
+  const days = since ? (Date.now() - Date.parse(since)) / 86400000 : 0;
+  const overdue = waiting > 0 && days >= EXPORT_EVERY_DAYS;
   return h('div', { class: overdue ? 'card overdue-card' : 'card', id: 'export-card' },
     overdue ? h('div', { class: 'overdue' }, '⚠︎ Zeit zu sichern') : null,
     h('div', {}, 'Letzter Export: ', h('strong', {}, status.lastExportAt ? daysAgoText(status.lastExportAt) : 'noch nie')),

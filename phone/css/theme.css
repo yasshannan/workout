@@ -93,3 +93,89 @@
     --gold-soft: rgba(242, 193, 78, 0.18);
   }
 }
+
+/* Cyberpunk (the default since 1.2) in three colour schemes, chosen in Settings
+   (data-palette on <html>). The status colours keep their meaning in all of
+   them: --ok = done / fresh, --warn = below target / MIN, --high = too much /
+   tired, --gold = records.
+     smog   (default)  a city at night in smog and rain: amber light, teal, rare pink
+     dunst             warm orange haze, like a desert in fog
+     regen             the first look of Life Reset: dim cyan and pink                */
+:root[data-theme="cyber"] {
+  --bg: #05080B;
+  --surface: rgba(10, 16, 22, 0.88);     /* a little see-through: the smog shows behind cards */
+  --sheet: #0A1016;
+  --bar: rgba(5, 8, 11, 0.94);
+  --field: #05080B;
+  --text: #D8D2C8;                       /* warm white */
+  --muted: #8C9399;
+  --line: #1E2A34;
+  --shadow: none;
+  --btn-bg: #E8A04A;                     /* amber */
+  --btn-text: #0A0705;
+  --ok: #45B5A8;
+  --warn: #D9A441;
+  --high: #C9483F;
+  --gold: #E0609A;                       /* records: the pink of the holograms */
+  --gold-soft: rgba(224, 96, 154, 0.16);
+  --radius: 0px;
+  --accent: #E8A04A;  --info: #45B5A8;  --done: #6FD6C8;
+  --cyan: #45B5A8; --pink: #E0609A; --yellow: #E8A04A; --green: #45B5A8; --red: #C9483F; --violet: #7D72B0; --soul: #E9DCC0;
+  --panel2: #0E1720;
+  --glow: rgba(232, 160, 74, 0.35);
+  --smog-a: rgba(232, 160, 74, 0.13); --smog-b: rgba(69, 181, 168, 0.07); --beam: rgba(232, 160, 74, 0.07);
+  --sky-a: #03060A; --sky-b: #0B131A; --haze-a: #1E140C; --haze-b: #33200F; --haze-c: #4A2C12;
+  --tower-far: #0F1A24; --tower-near: #070E14; --win-a: #E8A04A; --win-b: #45B5A8; --sign: #E0609A;
+  /* offline fonts of the iPhone: a narrow one for headings, a monospaced one for data */
+  --display: "Avenir Next Condensed", "Avenir Next", "Arial Narrow", "Roboto Condensed", sans-serif-condensed, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, "Share Tech Mono", monospace;
+  --font-numbers: var(--mono);
+}
+:root[data-theme="cyber"][data-palette="dunst"] {
+  --bg: #0A0604;
+  --surface: rgba(20, 13, 8, 0.88);
+  --sheet: #140D08;
+  --bar: rgba(10, 6, 4, 0.94);
+  --field: #0A0604;
+  --text: #EEDCC4;
+  --muted: #A08D78;
+  --line: #2C1F14;
+  --btn-bg: #F08A2C;
+  --btn-text: #140A03;
+  --ok: #9CC07A;
+  --warn: #E6B24C;
+  --high: #D2513E;
+  --gold: #F2C46A;
+  --gold-soft: rgba(242, 196, 106, 0.16);
+  --accent: #F08A2C;  --info: #D9C3A0;  --done: #C3DC94;
+  --cyan: #D9C3A0; --pink: #E07B5F; --yellow: #F08A2C; --green: #9CC07A; --red: #D2513E; --violet: #B98A6A; --soul: #F6E7C8;
+  --panel2: #1A110A;
+  --glow: rgba(240, 138, 44, 0.4);
+  --smog-a: rgba(240, 138, 44, 0.18); --smog-b: rgba(217, 195, 160, 0.08); --beam: rgba(246, 200, 140, 0.06);
+  --sky-a: #120804; --sky-b: #2A1407; --haze-a: #4A240B; --haze-b: #6E3610; --haze-c: #8F4A16;
+  --tower-far: #3A1E0C; --tower-near: #1C0E06; --win-a: #FFC27A; --win-b: #F6E7C8; --sign: #E07B5F;
+}
+:root[data-theme="cyber"][data-palette="regen"] {
+  --bg: #07090B;
+  --surface: rgba(13, 17, 21, 0.9);
+  --sheet: #0D1115;
+  --bar: rgba(7, 9, 11, 0.94);
+  --field: #07090B;
+  --text: #C5CDD3;
+  --muted: #8794A0;
+  --line: #222C34;
+  --btn-bg: #4FB3BF;
+  --btn-text: #07090B;
+  --ok: #5E9E80;
+  --warn: #C9A24A;
+  --high: #B0454F;
+  --gold: #D9B45A;
+  --gold-soft: rgba(201, 162, 74, 0.16);
+  --accent: #4FB3BF;  --info: #4FB3BF;  --done: #8DF0BF;
+  --cyan: #4FB3BF; --pink: #B04C7C; --yellow: #C9A24A; --green: #5E9E80; --red: #B0454F; --violet: #6C6299; --soul: #E2D9C4;
+  --panel2: #131A20;
+  --glow: rgba(79, 179, 191, 0.4);
+  --smog-a: rgba(79, 179, 191, 0.10); --smog-b: rgba(108, 98, 153, 0.12); --beam: rgba(79, 179, 191, 0.05);
+  --sky-a: #06090C; --sky-b: #121A21; --haze-a: #1A1C1E; --haze-b: #2A241D; --haze-c: #2A241D;
+  --tower-far: #10171C; --tower-near: #0A0F13; --win-a: #C9A24A; --win-b: #4FB3BF; --sign: #B04C7C;
+}

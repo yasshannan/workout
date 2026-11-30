@@ -6,13 +6,16 @@ import { platform } from './util.js';
 
 let wakeLock = null;      // the lock while we hold one
 let wakeWanted = false;   // should the screen stay on right now?
+const reasons = new Set(); // who wants it on: 'workout' (a running workout), 'study' (the Fokus stopwatch)
 
 export function wakeLockSupported() {
   return 'wakeLock' in navigator;
 }
 
 /** Ask for the screen to stay on (true), or allow it to sleep again (false). */
-export async function setWakeLock(wanted) {
+export async function setWakeLock(on, reason = 'workout') {
+  if (on) reasons.add(reason); else reasons.delete(reason);
+  const wanted = reasons.size > 0;
   wakeWanted = wanted;
   if (wanted) {
     await acquireWakeLock();

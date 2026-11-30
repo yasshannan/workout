@@ -119,7 +119,7 @@ export function formatSet(set, exercise) {
     ? `${set.reps} / ${set.repsLeft}` : String(set.reps);
   if (unit !== 'reps') {
     // "EG · 45 s", "2 × 30 kg · 60 s", "30 min" (no weight: just the time)
-    const time = formatCount(reps, exercise);
+    const time = formatCount(reps, exercise) + (set.distanceKm > 0 ? ` · ${formatNumber(set.distanceKm, 2)} km` : '');
     return type === 'external' && !(set.weightKg > 0) ? time : `${load} · ${time}`;
   }
   const partials = set.partials > 0 ? ` +${set.partials} Teilwdh.` : '';
