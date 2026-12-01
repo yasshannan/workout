@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0 — 01.12.2026 — terminal look, task days, sleep
+
+- iPhone: the terminal look (Farben → Terminal, now the default): monospaced green text on black,
+  headings as commands ("> heute_"), tasks as "[ ] 01" / "[✓] 01", buttons in brackets, tab bar as words.
+  An older app switches its colours once; Hell / Dunkel stay. Smog, Dunst and Regen are still there.
+- Plan: tap a task to change its name and its weekdays (from today on; past days keep theirs).
+- Heute: sleep with two sliders (fell asleep, woke up), saved when you let go; Daten: the last 14 nights.
+- Data: day.sleep { bed, wake }, lifePlan.taskDays (both optional).
+
 ## 1.3.1 — 30.11.2026 — rescue screen
 
 - iPhone: if the app does not start (black screen), a rescue screen opens after 8 seconds (or with 5 quick

@@ -451,6 +451,13 @@ body.in-workout .lr-scene * , html.calm .lr-scene * { animation-play-state: paus
 .lr-break { align-self: stretch; border: 1px solid var(--info, var(--line)); padding: 12px; text-align: center; display: flex; flex-direction: column; gap: 6px; }
 .lr-break-clock { font-size: 44px; font-weight: 300; color: var(--info, var(--text)); }
 
+/* sleep: two sliders */
+.lr-sleep { display: flex; flex-direction: column; gap: 6px; }
+.lr-sleep-row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; }
+.lr-sleep-t { font-size: 22px; color: var(--accent, var(--text)); }
+.lr-sleep input[type="range"] { width: 100%; height: 34px; margin: 0; accent-color: var(--accent, var(--btn-bg)); background: transparent; border: 0; padding: 0; }
+.lr-sleep-sum { font-size: 13px; color: var(--muted); margin: 4px 0 2px; }
+
 /* the first-start tour */
 .lr-tour { position: fixed; inset: 0; z-index: 85; background: rgba(2, 4, 6, 0.72); display: flex; align-items: center; justify-content: center; padding: 20px; animation: lr-tourin .3s ease; }
 .lr-tour.low { align-items: flex-end; padding-bottom: calc(86px + var(--safe-bottom, 0px)); }

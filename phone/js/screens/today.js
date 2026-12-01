@@ -36,6 +36,7 @@ export async function render(container) {
     h('div', { id: 'lr-msgs' }),
     h('section', { class: 'card lr-panel lr-ramadan', id: 'lr-ramadan' }),
     h('section', { class: 'card lr-panel lr-now', id: 'lr-now' }),
+    h('section', { class: 'card lr-panel lr-sleep', id: 'lr-sleep' }),
     h('section', { class: 'card lr-panel lr-debrief', id: 'lr-debrief' }),
     h('section', { class: 'card lr-panel', id: 'lr-prayers' }),
     h('section', { class: 'card lr-panel', id: 'lr-day' }),
@@ -54,8 +55,42 @@ function $(id) { return root && root.querySelector(`#${id}`); }
 
 function paint() {
   if (!root) return;
-  paintHud(); paintMsgs(); paintRamadan(); paintNow(); paintDebrief(); paintPrayers(); paintDay(); paintExams();
+  paintHud(); paintMsgs(); paintRamadan(); paintNow(); paintSleep(); paintDebrief(); paintPrayers(); paintDay(); paintExams();
   justOn = null; justStudy = null;
+}
+
+/* ---------- Sleep: two sliders, saved when you let go ---------- */
+
+const hhmm = (m) => `${L.pad(Math.floor(((m % 1440) + 1440) % 1440 / 60))}:${L.pad(((m % 60) + 60) % 60)}`;
+// the bedtime slider runs from 19:00 to 05:00 (minutes after midnight, past midnight + 1440)
+const bedVal = (t) => { const [a, b] = t.split(':').map(Number); const v = a * 60 + b; return v < 12 * 60 ? v + 1440 : v; };
+const wakeVal = (t) => { const [a, b] = t.split(':').map(Number); return a * 60 + b; };
+
+function paintSleep() {
+  const box = $('lr-sleep'); if (!box) return;
+  const k = viewDay; const saved = L.sleepOf(k); const c = L.config();
+  const sl = saved || { bed: c.bed, wake: c.wake };
+  const night = `${L.fmtDay(L.addDays(k, -1)).split(',')[0]} auf ${L.fmtDay(k).split(',')[0]}`;
+  const out = h('div', { class: 'lr-sleep-sum mono' });
+  const bed = h('input', { type: 'range', min: 19 * 60, max: 29 * 60, step: 5, value: bedVal(sl.bed), 'aria-label': 'Eingeschlafen um' });
+  const wake = h('input', { type: 'range', min: 3 * 60, max: 13 * 60, step: 5, value: wakeVal(sl.wake), 'aria-label': 'Aufgewacht um' });
+  const bedOut = h('span', { class: 'mono lr-sleep-t' }); const wakeOut = h('span', { class: 'mono lr-sleep-t' });
+  const show = () => {
+    const now = { bed: hhmm(Number(bed.value)), wake: hhmm(Number(wake.value)) };
+    bedOut.textContent = now.bed; wakeOut.textContent = now.wake;
+    out.textContent = `${saved ? 'Geschlafen' : 'Wären'}: ${L.fmtLen(L.sleepMin(now))}${saved ? '' : ' · noch nicht eingetragen'}`;
+    return now;
+  };
+  const save = async () => { const now = show(); await L.setSleep(k, now.bed, now.wake); lrToast(`Schlaf eingetragen: ${L.fmtLen(L.sleepMin(now))}`); };
+  bed.addEventListener('input', show); wake.addEventListener('input', show);
+  bed.addEventListener('change', save); wake.addEventListener('change', save);
+  fill(box,
+    h('div', { class: 'lr-row' }, h('h2', { class: 'lr-h' }, 'Schlaf'), h('span', { class: 'lr-sp' }), h('span', { class: 'mono muted small' }, night)),
+    h('label', { class: 'lr-sleep-row' }, h('span', {}, 'Eingeschlafen'), bedOut), bed,
+    h('label', { class: 'lr-sleep-row' }, h('span', {}, 'Aufgewacht'), wakeOut), wake,
+    out,
+    saved ? null : h('button', { class: 'btn secondary block', type: 'button', onclick: save }, 'So eintragen'));
+  show();
 }
 
 /* ---------- Level, XP, streak ---------- */

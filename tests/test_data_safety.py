@@ -77,6 +77,13 @@ def compare(before, after, label):
                 # what must stay is WHICH workout is running
                 keeps({"workoutId": (record["value"] or {}).get("workoutId")}, now[key]["value"] or {}, f"{label}: meta/active")
                 continue
+            if name == "meta" and key == "settings":
+                # 1.4 switches the colours to the terminal once (a setting, no data): everything else stays
+                old_s = dict(record["value"] or {}); new_s = dict(now[key]["value"] or {})
+                if new_s.get("termOnce") and new_s.get("palette") == "term":
+                    old_s.pop("palette", None); new_s.pop("palette", None); new_s.pop("termOnce", None); old_s.pop("termOnce", None)
+                keeps(old_s, {k: v for k, v in new_s.items() if k in old_s}, f"{label}: meta/settings")
+                continue
             if name == "meta" and key == "life":
                 # the Heute part's own record lives on: new badges are added to the seen list and
                 # updatedAt moves on; everything else must stay, and no seen badge may vanish

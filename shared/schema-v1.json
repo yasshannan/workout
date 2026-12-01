@@ -763,6 +763,20 @@
         },
         "updatedAt": {
           "$ref": "#/$defs/timestamp"
+        },
+        "sleep": {
+          "type": "object",
+          "description": "When you fell asleep (bed) and woke up (wake) in the night before this day, 'HH:MM'.",
+          "properties": {
+            "bed": {
+              "type": "string",
+              "pattern": "^\\d{2}:\\d{2}$"
+            },
+            "wake": {
+              "type": "string",
+              "pattern": "^\\d{2}:\\d{2}$"
+            }
+          }
         }
       }
     },

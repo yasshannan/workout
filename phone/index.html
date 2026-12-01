@@ -46,6 +46,7 @@
   <link rel="stylesheet" href="css/theme.css">
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/cyber.css">
+  <link rel="stylesheet" href="css/term.css">
   <script>
     // The colours chosen in Settings, before anything is drawn (settings.js keeps this copy up to date).
     // Nothing saved yet: the cyberpunk look, the default. 'auto': the phone decides (light or dark).
@@ -53,7 +54,7 @@
       const safe = localStorage.getItem('lr.safe') === '1';          // the simple mode (rescue screen): no effects
       const t = safe ? 'dark' : localStorage.getItem('theme') || 'cyber';
       if (t !== 'auto') document.documentElement.dataset.theme = t;
-      document.documentElement.dataset.palette = localStorage.getItem('palette') || 'smog';
+      document.documentElement.dataset.palette = localStorage.getItem('palette') || 'term';
       if (safe) document.documentElement.classList.add('calm');
     } catch (e) { document.documentElement.dataset.theme = 'cyber'; }
   </script>
@@ -162,7 +163,7 @@
       <path class="intro-line inner" pathLength="1" d="M783 350L1073 1202H489Z"/>
     </svg>
     <div class="intro-name">Life Reset</div>
-    <div class="intro-version">Version 1.3</div>
+    <div class="intro-version">Version 1.4</div>
   </div>
   <script>
     (function () {

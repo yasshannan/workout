@@ -10,7 +10,7 @@
 // │  If you ADD a file, also add it to the ASSETS list.                       │
 // └──────────────────────────────────────────────────────────────────────────┘
 
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.4.0';
 
 const CACHE_NAME = `workout-${APP_VERSION}`;
 
@@ -23,6 +23,7 @@ const ASSETS = [
   './css/theme.css',
   './css/app.css',
   './css/cyber.css',
+  './css/term.css',
   './js/app.js',
   './js/archive.js',
   './js/backup.js',

@@ -186,7 +186,7 @@ function tasksCard() {
       const custom = (plan.custom || []).some((c) => c.id === t.id);
       list.push(h('div', { class: 'plan-task' },
         h('button', { class: 'plan-task-name', type: 'button', onclick: () => rename(t) },
-          h('span', {}, t.text), h('span', { class: 'mono small muted' }, `${KIND[t.kind]}${custom ? ' · eigene' : ''}${t.gym ? ' · automatisch' : ''} ✎`)),
+          h('span', {}, t.text), h('span', { class: 'mono small muted' }, `${KIND[t.kind]}${custom ? ' · eigene' : ''}${t.gym ? ' · automatisch' : ''}${daysFree(t) && L.taskDays(t, k) ? ` · ${dayNames(L.taskDays(t, k))}` : ''} ✎`)),
         custom
           ? h('button', { class: 'btn ghost small', type: 'button', 'aria-label': `${t.text} löschen`, onclick: () => removeCustom(t) }, 'Löschen')
           : toggle(shown, (on) => setShown(t, on), `${t.text} im Plan`)));
@@ -194,7 +194,7 @@ function tasksCard() {
   }
   return h('section', { class: 'card' },
     h('h2', { class: 'lr-h' }, 'Aufgaben'),
-    h('p', { class: 'muted small' }, 'Tippe auf einen Namen zum Umbenennen. Ausgeschaltete Aufgaben verschwinden ab heute.'),
+    h('p', { class: 'muted small' }, 'Tippe auf eine Aufgabe: Name und Tage ändern. Ausgeschaltete Aufgaben verschwinden ab heute.'),
     list,
     h('button', { class: 'btn block', type: 'button', style: 'margin-top:12px', onclick: addTask }, '+ Eigene Aufgabe'));
 }
@@ -205,19 +205,37 @@ async function setShown(task, on) {
   await L.savePlan({ hidden });
 }
 
+/** Can you choose the weekdays of this task? (Not for gym, walks, prayers and fasting: they follow their own rule.) */
+const daysFree = (t) => !t.gym && !t.restDays && !t.prayer && !t.fast;
+const dayNames = (list) => WD.filter(([d]) => list.includes(d)).map(([, n]) => n).join(', ');
+
 function rename(task) {
   openSheet((close) => {
     const input = h('input', { type: 'text', value: task.text, maxlength: 40, 'aria-label': 'Name der Aufgabe' });
+    const before = L.taskDays(task, L.todayKey()) || WD.map(([d]) => d);
+    const days = new Set(before.map(String));
     return [
-      h('h3', {}, 'Umbenennen'), input,
+      h('h3', {}, 'Aufgabe bearbeiten'),
+      input,
+      daysFree(task) ? h('div', {},
+        h('div', { class: 'lr-fl' }, 'An diesen Tagen (ab heute)'),
+        chipGroup({ options: WD.map(([d, n]) => ({ id: String(d), label: n })), selected: days, multi: true, fill: true, small: true })) : null,
       h('div', { class: 'row', style: 'margin-top:12px' },
         h('button', { class: 'btn secondary', type: 'button', onclick: close }, 'Abbrechen'),
         h('button', { class: 'btn', type: 'button', onclick: async () => {
-          const text = input.value.trim(); close();
-          if (!text) return;
-          const custom = L.lifePlan().custom || [];
-          if (custom.some((c) => c.id === task.id)) await L.savePlan({ custom: custom.map((c) => (c.id === task.id ? { ...c, text } : c)) });
-          else await L.savePlan({ renamed: { ...(L.lifePlan().renamed || {}), [task.id]: text } });
+          const text = input.value.trim();
+          if (daysFree(task) && days.size === 0) { lrToast('Mindestens einen Tag wählen'); return; }
+          close();
+          if (text && text !== task.text) {
+            const custom = L.lifePlan().custom || [];
+            if (custom.some((c) => c.id === task.id)) await L.savePlan({ custom: custom.map((c) => (c.id === task.id ? { ...c, text } : c)) });
+            else await L.savePlan({ renamed: { ...(L.lifePlan().renamed || {}), [task.id]: text } });
+          }
+          const chosen = [...days].map(Number).sort();
+          if (daysFree(task) && chosen.join() !== [...before].sort().join()) {
+            await L.setTaskDays(task.id, chosen);
+            lrToast(chosen.length === 7 ? `${text || task.text}: jeden Tag` : `${text || task.text}: ${dayNames(chosen)} (ab heute)`, 'var(--ok)');
+          }
         } }, 'Speichern')),
     ];
   });

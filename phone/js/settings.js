@@ -11,11 +11,12 @@ export const DEFAULT_SETTINGS = {
   keepScreenOn: true,    // keep the screen on during a workout (Screen Wake Lock)
   theme: 'cyber',        // 'cyber' (the default since 1.2), 'auto' (follow the phone), 'light' or 'dark'
   barKg: 20,             // weight of the empty bar, for the plate calculator
-  palette: 'smog',       // cyberpunk colour scheme: 'smog' (default), 'dunst' or 'regen'
+  palette: 'term',       // cyberpunk colour scheme: 'term' (terminal, default), 'smog', 'dunst' or 'regen'
   crt: true,             // cyberpunk: the old-TV look (lines, dark corners)
   effects: 'full',       // 'full' or 'calm': rain, smog and light beams move (calm: still, saves battery)
   bigMode: false,        // gym mode: extra big numbers and buttons in the workout
   sounds: false,         // short tones for level-up and the study break (never during a workout)
+  termOnce: true,        // 1.4 switched an older app to the terminal look once (see loadSettings)
 };
 
 let current = { ...DEFAULT_SETTINGS };
@@ -36,6 +37,11 @@ export async function loadSettings() {
   // saved by a version before 1.2 with the old default: switch to the new cyberpunk look once
   if (saved && Object.keys(saved).length && !('crt' in saved) && saved.theme === 'auto') {
     current.theme = 'cyber';
+    await setMeta('settings', current);
+  }
+  // 1.4: the terminal colours become the default; switch once (Settings can go back to Smog, Dunst, Regen)
+  if (saved && Object.keys(saved).length && !saved.termOnce) {
+    current = clean({ ...current, palette: 'term', termOnce: true });      // a chosen Hell / Dunkel stays
     await setMeta('settings', current);
   }
   applyTheme();
@@ -76,7 +82,7 @@ export function applyTheme() {
   // the colour of the status bar: one tag, now that the app has decided
   document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
     meta.removeAttribute('media');
-    meta.content = cyber ? ({ dunst: '#0A0604', regen: '#07090B' }[current.palette] || '#05080B') : light ? '#e7e7e7' : '#000000';
+    meta.content = cyber ? ({ dunst: '#0A0604', regen: '#07090B', term: '#020503' }[current.palette] || '#05080B') : light ? '#e7e7e7' : '#000000';
   });
   // a copy for index.html, so the next start draws the right colours at once
   try {

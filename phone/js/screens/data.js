@@ -33,6 +33,7 @@ export async function render(container) {
       kpi('lr-kbest', 'Beste Serie', 'var(--pink, var(--high))'), kpi('lr-krate', 'Erfolgsquote 30 Tage', 'var(--green, var(--ok))'),
       kpi('lr-khours', 'Lernstunden gesamt', 'var(--cyan, var(--text))'), kpi('lr-kgym', 'Trainings gesamt', 'var(--red, var(--high))')),
     h('section', { class: 'card lr-panel', id: 'lr-weekp' }),
+    h('section', { class: 'card lr-panel' }, h('h2', { class: 'lr-h' }, 'Schlaf · 14 Nächte'), h('div', { id: 'lr-sleep14' })),
     h('section', { class: 'card lr-panel' }, h('h2', { class: 'lr-h' }, 'Training · 8 Wochen'), h('div', { id: 'lr-gymweeks' })),
     h('section', { class: 'card lr-panel' }, h('h2', { class: 'lr-h' }, 'Harte Sätze pro Muskel · diese Woche'), h('div', { id: 'lr-muscles' })),
     h('section', { class: 'card lr-panel' }, h('h2', { class: 'lr-h' }, 'XP-Verlauf · 30 Tage'), h('div', { id: 'lr-xpchart' })),
@@ -44,9 +45,38 @@ export async function render(container) {
     h('section', { class: 'card lr-panel' }, h('h2', { class: 'lr-h' }, 'Trefferquote pro Task · 14 Tage'), h('div', { id: 'lr-rulechart' })),
     h('p', { class: 'muted small center' }, 'Alle Diagramme zu Training, Lernen und Gebeten über Monate: in der PC-App nach dem Export.')));
   paint();
+  paintSleep14();
   paintTraining();
   const stop = L.onLifeChange(paint);
   return () => { stop(); root = null; };
+}
+
+// ── sleep ────────────────────────────────────────────────────────────────
+
+function paintSleep14() {
+  const box = $('lr-sleep14'); if (!box) return;
+  const t = L.todayKey();
+  const nights = Array.from({ length: 14 }, (_, i) => { const k = L.addDays(t, i - 13); return { k, m: L.sleepMin(L.sleepOf(k)), sl: L.sleepOf(k) }; });
+  const got = nights.filter((n) => n.m > 0);
+  if (!got.length) { fill(box, h('div', { class: 'muted small' }, 'Noch nichts eingetragen. In „Heute“ stellst du mit zwei Reglern ein, wann du eingeschlafen und aufgewacht bist.')); return; }
+  const W = 320; const H = 120; const P = { l: 22, r: 8, t: 12, b: 20 }; const bw = (W - P.l - P.r) / nights.length;
+  const top = Math.max(10 * 60, ...got.map((n) => n.m));
+  const line = css('--line', '#222C34'); const accent = css('--accent', css('--btn-bg', '#E8A04A')); const info = css('--info', css('--text', '#45B5A8'));
+  const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, class: 'lr-chart', role: 'img', 'aria-label': 'Schlaf der letzten 14 Nächte' });
+  for (const hrs of [4, 6, 8, 10]) {
+    if (hrs * 60 > top) continue;
+    const y = P.t + (H - P.t - P.b) * (1 - hrs * 60 / top);
+    svg.append(sv('line', { x1: P.l, x2: W - P.r, y1: y, y2: y, stroke: line, 'stroke-width': '.5', ...(hrs === 8 ? { 'stroke-dasharray': '3 3' } : {}) }), sv('text', { x: P.l - 4, y: y + 3, 'text-anchor': 'end' }, `${hrs}h`));
+  }
+  nights.forEach((n, i) => {
+    const x = P.l + i * bw + bw * 0.18; const d = new Date(`${n.k}T12:00:00`);
+    if (n.m) { const hh = (H - P.t - P.b) * n.m / top; svg.append(sv('rect', { x, y: H - P.b - hh, width: bw * 0.64, height: hh, fill: n.m >= 7 * 60 ? info : accent, class: 'lr-grow', style: `animation-delay:${i * 30}ms` })); }
+    if (i % 2 === 1 || i === nights.length - 1) svg.append(sv('text', { x: x + bw * 0.32, y: H - 6, 'text-anchor': 'middle' }, `${d.getDate()}.`));
+  });
+  const avg = got.reduce((a, n) => a + n.m, 0) / got.length;
+  const bedAvg = got.reduce((a, n) => { const [hh, mm] = n.sl.bed.split(':').map(Number); const v = hh * 60 + mm; return a + (v < 12 * 60 ? v + 1440 : v); }, 0) / got.length;
+  const clock = (m) => `${L.pad(Math.floor((Math.round(m) % 1440) / 60))}:${L.pad(Math.round(m) % 60)}`;
+  fill(box, svg, h('div', { class: 'muted small' }, `Ø ${L.fmtLen(Math.round(avg))} pro Nacht · eingeschlafen im Schnitt um ${clock(bedAvg)} · ${got.length} von 14 Nächten eingetragen`));
 }
 
 // ── training ─────────────────────────────────────────────────────────────

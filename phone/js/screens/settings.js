@@ -27,10 +27,11 @@ export async function render(root) {
   });
   theme.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px';   // four choices: two rows, nothing cut off
   const palette = chipGroup({
-    options: [{ id: 'smog', label: 'Smog' }, { id: 'dunst', label: 'Dunst' }, { id: 'regen', label: 'Regen' }],
+    options: [{ id: 'term', label: 'Terminal' }, { id: 'smog', label: 'Smog' }, { id: 'dunst', label: 'Dunst' }, { id: 'regen', label: 'Regen' }],
     selected: new Set([s.palette]), required: true, fill: true,
     onChange: async (selected) => { await updateSettings({ palette: [...selected][0] }); },
   });
+  palette.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px';
 
   fill(root,
     h('h1', {}, 'Einstellungen'),
@@ -40,7 +41,7 @@ export async function render(root) {
     h('div', { class: 'field' }, h('span', {}, 'Aussehen'), theme,
       h('p', { class: 'small muted' }, 'Cyberpunk: eine Stadt bei Nacht, Smog und Regen. Auto folgt dem iPhone (hell oder dunkel).')),
     h('div', { class: 'field' }, h('span', {}, 'Farben (Cyberpunk)'), palette,
-      h('p', { class: 'small muted' }, 'Smog: Bernstein und Türkis. Dunst: warmes Orange. Regen: Cyan und Pink.')),
+      h('p', { class: 'small muted' }, 'Terminal: grüne Schrift auf Schwarz, wie Code. Smog: Bernstein und Türkis. Dunst: warmes Orange. Regen: Cyan und Pink.')),
     settingRow('Bewegte Effekte',
       toggle(s.effects !== 'calm', async (on) => { await updateSettings({ effects: on ? 'full' : 'calm' }); }, 'Bewegte Effekte'),
       'Regen, Smog und Lichtkegel bewegen sich. Aus: alles steht still, schont den Akku. Im Training steht es immer still.'),

@@ -1,0 +1,142 @@
+/*
+  term.css — the terminal look (Settings → Farben → Terminal, the default).
+  Everything in a monospaced font on black, phosphor green like an old
+  terminal: headings as commands ("> heute_"), tasks as "[ ] 01 …" / "[✓] 01 …",
+  buttons in brackets, the tab bar as plain words. No city, smog or rain:
+  only the scan lines and the dark edges of an old screen stay.
+  Built on top of the cyberpunk theme (cyber.css), so every screen works.
+*/
+
+:root[data-theme="cyber"][data-palette="term"] {
+  --bg: #020503;
+  --surface: #030904;
+  --sheet: #041007;
+  --bar: rgba(2, 5, 3, 0.97);
+  --field: #000000;
+  --text: #B9F6C9;
+  --muted: #5F9B70;
+  --line: #133A21;
+  --btn-bg: #4CF08A;
+  --btn-text: #011306;
+  --ok: #4CF08A;
+  --warn: #E8C547;
+  --high: #FF5F56;
+  --gold: #F4E04D;
+  --gold-soft: rgba(244, 224, 77, 0.14);
+  --accent: #4CF08A;  --info: #7FD8E8;  --done: #4CF08A;
+  --cyan: #7FD8E8; --pink: #F07FBF; --yellow: #E8C547; --green: #4CF08A; --red: #FF5F56; --violet: #A99BFF; --soul: #D9FFE3;
+  --panel2: #04120A;
+  --glow: rgba(76, 240, 138, 0.32);
+  --smog-a: transparent; --smog-b: transparent; --beam: transparent;
+  --display: var(--mono);
+  --font: var(--mono);
+  --font-numbers: var(--mono);
+}
+
+/* no city weather: the terminal only keeps the scan lines and the dark edges */
+:root[data-palette="term"] .lr-smog, :root[data-palette="term"] .lr-beams,
+:root[data-palette="term"] .lr-rain, :root[data-palette="term"] .lr-grain { display: none; }
+:root[data-palette="term"] .lr-scan { background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px); }
+
+:root[data-theme="cyber"][data-palette="term"] body { font-family: var(--mono); font-size: 15px; letter-spacing: 0; }
+:root[data-theme="cyber"][data-palette="term"] ::selection { background: var(--accent); color: var(--btn-text); }
+
+/* headings: commands at a prompt */
+:root[data-theme="cyber"][data-palette="term"] h1 {
+  font-family: var(--mono); font-weight: 500; font-size: 24px; letter-spacing: 0; text-transform: lowercase;
+  color: var(--text); text-shadow: 0 0 10px var(--glow);
+}
+:root[data-theme="cyber"][data-palette="term"] h1::before { content: "> " / ""; color: var(--accent); }
+:root[data-theme="cyber"][data-palette="term"] h1::after {
+  content: "_" / ""; color: var(--accent); margin-left: 2px; animation: term-blink 1.06s steps(1) infinite;
+}
+@keyframes term-blink { 50% { opacity: 0; } }
+:root[data-theme="cyber"][data-palette="term"] h2,
+:root[data-theme="cyber"][data-palette="term"] .lr-h {
+  font-family: var(--mono); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: lowercase; color: var(--info);
+}
+:root[data-theme="cyber"][data-palette="term"] h2::before,
+:root[data-theme="cyber"][data-palette="term"] .lr-h::before {
+  content: "$" / ""; width: auto; height: auto; background: none; box-shadow: none; color: var(--accent);
+}
+:root[data-theme="cyber"][data-palette="term"] h3 { font-family: var(--mono); font-weight: 600; letter-spacing: 0; text-transform: none; }
+:root[data-theme="cyber"][data-palette="term"] h3::before { content: "# " / ""; color: var(--muted); }
+
+/* panels: a plain frame, like a window in a text interface */
+:root[data-theme="cyber"][data-palette="term"] .card,
+:root[data-theme="cyber"][data-palette="term"] .list-item,
+:root[data-theme="cyber"][data-palette="term"] .sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 0; }
+:root[data-theme="cyber"][data-palette="term"] .card.open { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent), 0 0 24px -12px var(--glow); }
+:root[data-theme="cyber"][data-palette="term"] .list-item .title { font-family: var(--mono); font-weight: 500; letter-spacing: 0; text-transform: none; }
+:root[data-theme="cyber"][data-palette="term"] .sheet { border-top: 1px solid var(--accent); }
+:root[data-theme="cyber"][data-palette="term"] .sheet-grip { height: 1px; }
+
+/* buttons: highlighted like a selection, the big ones in brackets */
+:root[data-theme="cyber"][data-palette="term"] .btn {
+  font-family: var(--mono); font-weight: 600; letter-spacing: 0; text-transform: none; font-size: 16px; box-shadow: none;
+}
+:root[data-theme="cyber"][data-palette="term"] .btn.big { font-size: 18px; letter-spacing: 0; }
+:root[data-theme="cyber"][data-palette="term"] .btn.big::before,
+:root[data-theme="cyber"][data-palette="term"] .btn.block:not(.secondary):not(.ghost)::before { content: "[ " / ""; opacity: 0.75; }
+:root[data-theme="cyber"][data-palette="term"] .btn.big::after,
+:root[data-theme="cyber"][data-palette="term"] .btn.block:not(.secondary):not(.ghost)::after { content: " ]" / ""; opacity: 0.75; }
+:root[data-theme="cyber"][data-palette="term"] .btn.secondary { background: transparent; border: 1px solid var(--line); color: var(--text); }
+:root[data-theme="cyber"][data-palette="term"] .btn.secondary:active,
+:root[data-theme="cyber"][data-palette="term"] .btn.ghost:active { background: var(--accent); color: var(--btn-text); }
+:root[data-theme="cyber"][data-palette="term"] .btn.ghost { font-family: var(--mono); color: var(--accent); }
+:root[data-theme="cyber"][data-palette="term"] .chip { font-family: var(--mono); font-size: 14px; }
+:root[data-theme="cyber"][data-palette="term"] .chip.on { background: var(--accent); color: var(--btn-text); border-color: var(--accent); box-shadow: none; }
+:root[data-theme="cyber"][data-palette="term"] input,
+:root[data-theme="cyber"][data-palette="term"] textarea,
+:root[data-theme="cyber"][data-palette="term"] select { font-family: var(--mono); caret-color: var(--accent); background: #000; }
+
+/* numbers and names */
+:root[data-theme="cyber"][data-palette="term"] .entry-name { font-family: var(--mono); font-weight: 600; font-size: 18px; letter-spacing: 0; text-transform: none; }
+:root[data-theme="cyber"][data-palette="term"] .entry-name::before { content: "› " / ""; color: var(--accent); }
+:root[data-theme="cyber"][data-palette="term"] .record-note { font-family: var(--mono); letter-spacing: 0; text-transform: none; }
+:root[data-theme="cyber"][data-palette="term"] .stat .value,
+:root[data-theme="cyber"][data-palette="term"] .rest-time,
+:root[data-theme="cyber"][data-palette="term"] .clock { text-shadow: 0 0 8px var(--glow); }
+:root[data-theme="cyber"][data-palette="term"] .toast::before { content: "> " / ""; }
+:root[data-theme="cyber"][data-palette="term"] .rest-label { letter-spacing: 0; text-transform: lowercase; }
+:root[data-theme="cyber"][data-palette="term"] .rest-label::before { content: "$ " / ""; color: var(--accent); }
+
+/* the tab bar: plain words, the open one highlighted */
+:root[data-theme="cyber"][data-palette="term"] #tabbar::before { background: var(--line); }
+:root[data-theme="cyber"][data-palette="term"] #tabbar .tab-icon { display: none; }
+:root[data-theme="cyber"][data-palette="term"] #tabbar a {
+  font-size: 12px; letter-spacing: 0; text-transform: lowercase; justify-content: center; color: var(--muted);
+}
+:root[data-theme="cyber"][data-palette="term"] #tabbar a.on { color: var(--btn-text); background: var(--accent); text-shadow: none; margin: 10px 2px; }
+:root[data-theme="cyber"][data-palette="term"] #tabbar a.on::before { display: none; }
+:root[data-theme="cyber"][data-palette="term"] #tabbar a.tour-hi { outline: 1px dashed var(--accent); outline-offset: -4px; }
+
+/* Heute: no skyline, a status line instead; the tasks as a checklist "[ ] 01 …" */
+:root[data-palette="term"] .lr-scene svg { display: none; }
+:root[data-palette="term"] .lr-scene { clip-path: none; border: 1px solid var(--line); padding: 8px 10px; margin-bottom: 8px; }
+:root[data-palette="term"] .lr-scene .cap { position: static; text-shadow: none; letter-spacing: 0; text-transform: lowercase; }
+:root[data-palette="term"] .lr-scene .cap::before { content: "user@life-reset:~$ " / ""; color: var(--muted); }
+:root[data-palette="term"] .lr-list { counter-reset: term-task; }
+:root[data-palette="term"] .lr-item { counter-increment: term-task; border-left: 0; gap: 8px; min-height: 44px; padding: 8px 10px; font-family: var(--mono); }
+:root[data-palette="term"] .lr-item .lr-hex { display: none; }
+:root[data-palette="term"] .lr-item::before {
+  content: "[ ] " counter(term-task, decimal-leading-zero) / ""; flex: none; white-space: pre; color: var(--muted); font-family: var(--mono);
+}
+:root[data-palette="term"] .lr-item.done::before { content: "[✓] " counter(term-task, decimal-leading-zero) / ""; color: var(--accent); text-shadow: 0 0 8px var(--glow); }
+:root[data-palette="term"] .lr-item.done .t { color: var(--muted); text-decoration: none; }
+:root[data-palette="term"] .lr-item.k-min::before { color: var(--yellow); }
+:root[data-palette="term"] .lr-item.done.k-min::before { color: var(--accent); }
+:root[data-palette="term"] .lr-now-hex { display: none; }
+:root[data-palette="term"] .lr-now-name { font-family: var(--mono); letter-spacing: 0; text-transform: none; }
+:root[data-palette="term"] .lr-now-name::before { content: "> " / ""; color: var(--accent); }
+:root[data-palette="term"] .lr-sec span { text-transform: lowercase; letter-spacing: 0; }
+:root[data-palette="term"] .lr-sec span::before { content: "// " / ""; color: var(--muted); }
+:root[data-palette="term"] .lr-brand { font-family: var(--mono); letter-spacing: 0.04em; }
+
+/* the old screen: a calmer edge, no flicker */
+:root[data-palette="term"] .lr-crt { box-shadow: inset 0 0 60px 8px rgba(0, 0, 0, 0.65), inset 0 0 14px 1px var(--glow); }
+:root[data-palette="term"] .lr-crt::after { background: linear-gradient(180deg, transparent, rgba(120, 255, 170, 0.035) 50%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="cyber"][data-palette="term"] h1::after { animation: none; }
+}

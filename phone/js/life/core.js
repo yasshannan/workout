@@ -120,7 +120,7 @@ export function gymDays(id, k) {
 /** For the export file: what each task id means, so the Windows app can name it. */
 export function taskCatalog() {
   const k = todayKey();
-  return taskList.map(({ id, text, kind, sec, attr, prayer, days: wd, since, until, study, gym, restDays, fast }) => ({
+  return taskList.map((t) => ({ ...t, wd: taskDays(t, k) })).map(({ id, text, kind, sec, attr, prayer, wd, since, until, study, gym, restDays, fast }) => ({
     id, text, kind, section: sec, attr,
     ...(prayer ? { prayer } : {}),
     ...(gym ? { days: gymDays(id, k) } : restDays ? { days: [0, 1, 2, 3, 4, 5, 6].filter((d) => !gymDays('gymO', k).includes(d) && !gymDays('gymU', k).includes(d)) } : wd ? { days: wd } : {}),
@@ -195,8 +195,37 @@ export const activeTasks = (k) => taskList.filter((t) => {
   if (t.gym) return gymDays(t.id, k).includes(wd);
   if (t.restDays) return !gymDays('gymO', k).includes(wd) && !gymDays('gymU', k).includes(wd);
   if (t.fast) return isRamadan(k);
-  return !t.days || t.days.includes(wd);
+  const dd = taskDays(t, k);
+  return !dd || dd.includes(wd);
 });
+
+/** The weekdays of a task on day k (null = every day): your choice from a day on, else the task's own. */
+export function taskDays(t, k) {
+  const list = ((plan.taskDays || {})[t.id] || []).filter((x) => x.from <= k).sort((a, b) => (a.from < b.from ? -1 : 1));
+  return list.length ? list[list.length - 1].days : (t.days || null);
+}
+/** Choose the weekdays of a task from today on (null or all 7 = every day). */
+export async function setTaskDays(id, dayList) {
+  const k = todayKey();
+  const all = { ...(plan.taskDays || {}) };
+  all[id] = [...(all[id] || []).filter((x) => x.from !== k), { from: k, days: dayList && dayList.length < 7 ? [...dayList].sort() : null }];
+  await savePlan({ taskDays: all });
+}
+
+/* ---------- Sleep: when you fell asleep and woke up (stored on the morning's day) ---------- */
+export const sleepOf = (k) => (days[k] && days[k].sleep) || null;
+export async function setSleep(k, bed, wake) {
+  rec(k).sleep = { bed, wake };
+  await saveDay(k);
+  changed();
+}
+/** Minutes asleep: from "23:40" to "06:50" = 430. */
+export function sleepMin(sl) {
+  if (!sl || !sl.bed || !sl.wake) return 0;
+  let m = toMin(sl.wake) - toMin(sl.bed);
+  if (m <= 0) m += 1440;
+  return m;
+}
 
 /** Study minutes of a day (old Life Reset focus blocks count 50 minutes). */
 export function studyMin(k) {
